@@ -1,0 +1,322 @@
+import React, { useState } from 'react';
+import { DANH_MUC_LUU_TRU, LOAI_HO_SO_GOC } from '../data/mockData';
+import { useApp } from '../store/AppContext';
+import type { BanMemHoSoGoc, HoSoGoc, PhieuMuonTra, SoLuongHoSo, VanBan, ViTriLuuTru } from '../types';
+import { khopSoLuong, nguoiDangGiu, soLuongText } from '../utils/hoSo';
+import { FilePicker } from './FilePicker';
+
+export type HoSoAction =
+  | { kind: 'nhap'; tuVanBan?: VanBan }
+  | { kind: 'muon'; hoSo: HoSoGoc }
+  | { kind: 'giao'; hoSo: HoSoGoc; phieu: PhieuMuonTra }
+  | { kind: 'chuyen'; hoSo: HoSoGoc; phieu: PhieuMuonTra }
+  | { kind: 'tra'; hoSo: HoSoGoc; phieu: PhieuMuonTra }
+  | { kind: 'vi-tri'; hoSo: HoSoGoc }
+  | { kind: 'ban-mem'; hoSo: HoSoGoc }
+  | { kind: 'thanh-ly' | 'bao-mat' | 'tim-thay'; hoSo: HoSoGoc };
+
+type Result = { ok: boolean; error?: string };
+
+const Field: React.FC<{ label: string; req?: boolean; full?: boolean; hint?: string; children: React.ReactNode }> = ({ label, req, full, hint, children }) => (
+  <label className={`form-group ${full ? 'full' : ''}`}>
+    <span className="form-label"><span>{label}{req && <span className="req">*</span>}</span></span>
+    {children}
+    {hint && <span className="form-hint">{hint}</span>}
+  </label>
+);
+
+const FormModal: React.FC<{
+  title: string;
+  submitText: string;
+  danger?: boolean;
+  onClose: () => void;
+  onSubmit: () => Result | Promise<Result>;
+  children: React.ReactNode;
+}> = ({ title, submitText, danger, onClose, onSubmit, children }) => {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="overlay" style={{ zIndex: 60 }}>
+      <form
+        className="modal"
+        style={{ maxWidth: 760 }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy) return;
+          setBusy(true);
+          const r = await onSubmit();
+          setBusy(false);
+          if (r.ok) onClose();
+          else setError(r.error || 'Không lưu được.');
+        }}
+      >
+        <div className="modal-header"><strong>{title}</strong></div>
+        <div className="modal-body">
+          {children}
+          {error && <div className="alert alert-danger" style={{ marginTop: 14 }}>{error}</div>}
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Đóng</button>
+          <button type="submit" className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} disabled={busy}>{busy ? 'Đang lưu…' : submitText}</button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+type SoNhap = Record<keyof SoLuongHoSo, string>;
+const SO_TRONG: SoNhap = { ban_chinh: '', phu_luc: '', so_trang: '' };
+const thanhSo = (n: SoNhap): SoLuongHoSo => {
+  const so = (x: string) => (x.trim() === '' ? NaN : Number(x));
+  return { ban_chinh: so(n.ban_chinh), phu_luc: so(n.phu_luc), so_trang: so(n.so_trang) };
+};
+
+const SoLuongInput: React.FC<{ value: SoNhap; onChange: (v: SoNhap) => void }> = ({ value, onChange }) => (
+  <div className="form-grid full" style={{ gridColumn: '1 / -1', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+    {([['ban_chinh', 'Số bản chính'], ['phu_luc', 'Số phụ lục'], ['so_trang', 'Tổng số trang']] as const).map(([k, label]) => (
+      <Field key={k} label={label} req>
+        <input className="input tabular" type="number" min={0} step={1} required value={value[k]} onChange={(e) => onChange({ ...value, [k]: e.target.value })} />
+      </Field>
+    ))}
+  </div>
+);
+
+const ViTriInput: React.FC<{ value: ViTriLuuTru; onChange: (v: ViTriLuuTru) => void }> = ({ value, onChange }) => (
+  <>
+    {([
+      ['co_so', 'Cơ sở / chi nhánh', 'Trụ sở chính Hà Nội'],
+      ['phong_khu_vuc', 'Phòng / khu vực', 'Phòng Văn thư, tầng 2'],
+      ['tu_so', 'Tủ số', 'Tủ A01'],
+      ['ngan_ke', 'Ngăn / kệ', 'Ngăn 2, kệ 1'],
+      ['ma_hop', 'Mã hộp / file cứng', 'HOP-HD-2026-04'],
+    ] as const).map(([k, label, ph]) => (
+      <Field key={k} label={label} req>
+        <input className="input" required placeholder={`VD: ${ph}`} value={value[k]} onChange={(e) => onChange({ ...value, [k]: e.target.value })} />
+      </Field>
+    ))}
+  </>
+);
+
+const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanBan: vb, onClose }) => {
+  const { createHoSoGoc, currentUser } = useApp();
+  const [f, setF] = useState({
+    so_ky_hieu_goc: vb?.ky_hieu ?? '',
+    ten_ho_so: vb?.trich_yeu ?? '',
+    loai_ho_so: LOAI_HO_SO_GOC.find((l) => l === vb?.loai_vb_ten) ?? LOAI_HO_SO_GOC[0],
+    doi_tac: vb?.noi_gui ?? '',
+    ngay_ban_hanh: vb?.ngay_vb ?? '',
+    ngay_hieu_luc: '',
+    gia_tri_luu_tru: '',
+    thoi_han_luu_tru: DANH_MUC_LUU_TRU[1],
+    ghi_chu: '',
+    nguoi_doi_chieu: currentUser?.ho_ten ?? '',
+  });
+  const [mat, setMat] = useState(vb?.la_mat ?? false);
+  const [soLuong, setSoLuong] = useState<SoNhap>(SO_TRONG);
+  const [viTri, setViTri] = useState<ViTriLuuTru>({ co_so: 'Trụ sở chính Hà Nội', phong_khu_vuc: '', tu_so: '', ngan_ke: '', ma_hop: '' });
+  const [files, setFiles] = useState<File[]>([]);
+  const bind = (k: keyof typeof f) => ({
+    value: f[k],
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value }),
+  });
+  return (
+    <FormModal
+      title="Nhập kho hồ sơ gốc"
+      submitText="Nhập kho và cấp mã"
+      onClose={onClose}
+      onSubmit={() => createHoSoGoc({ ...f, la_mat: mat, so_luong: thanhSo(soLuong), vi_tri: viTri, files, van_ban_id: vb?.id })}
+    >
+      <div className="form-grid">
+        <Field label="Số hiệu / ký hiệu văn bản gốc" req><input className="input" required {...bind('so_ky_hieu_goc')} /></Field>
+        <Field label="Loại hồ sơ" req><select className="select" {...bind('loai_ho_so')}>{LOAI_HO_SO_GOC.map((l) => <option key={l}>{l}</option>)}</select></Field>
+        <Field label="Tên hồ sơ / trích yếu" req full><textarea className="textarea" required {...bind('ten_ho_so')} /></Field>
+        <Field label="Đối tác / bên liên quan"><input className="input" {...bind('doi_tac')} /></Field>
+        <Field label="Giá trị"><input className="input" placeholder="VD: 4.500.000.000 VNĐ" {...bind('gia_tri_luu_tru')} /></Field>
+        <Field label="Ngày ban hành" req><input type="date" className="input" required {...bind('ngay_ban_hanh')} /></Field>
+        <Field label="Ngày hiệu lực"><input type="date" className="input" {...bind('ngay_hieu_luc')} /></Field>
+        <Field label="Thời hạn lưu trữ" req><select className="select" {...bind('thoi_han_luu_tru')}>{DANH_MUC_LUU_TRU.map((l) => <option key={l}>{l}</option>)}</select></Field>
+        <Field label="Ghi chú"><input className="input" {...bind('ghi_chu')} /></Field>
+        <SoLuongInput value={soLuong} onChange={setSoLuong} />
+      </div>
+      <div className="section-title">Vị trí lưu trữ chuẩn</div>
+      <div className="form-grid"><ViTriInput value={viTri} onChange={setViTri} /></div>
+      <div className="section-title">Bản mềm (bản scan từ hồ sơ gốc)</div>
+      <FilePicker files={files} onChange={setFiles} title="Chọn hoặc kéo thả bản scan PDF" hint="File đầu tiên là bản scan hồ sơ gốc, các file sau là phụ lục. Nên dùng PDF/A, hệ thống tự nhận diện." />
+      {files.length > 0 && (
+        <div style={{ marginTop: 12 }}><Field label="Người đối chiếu bản mềm với bản cứng" req><input className="input" {...bind('nguoi_doi_chieu')} /></Field></div>
+      )}
+      <label style={{ display: 'block', marginTop: 14 }}>
+        <input type="checkbox" checked={mat} onChange={(e) => setMat(e.target.checked)} /> Hồ sơ mật (nhân viên không nhìn thấy)
+      </label>
+    </FormModal>
+  );
+};
+
+const NguoiSelect: React.FC<{ value: string; onChange: (v: string) => void; tru?: string }> = ({ value, onChange, tru }) => {
+  const { users } = useApp();
+  return (
+    <select className="select" required value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Chọn người</option>
+      {users.filter((u) => u.dang_hoat_dong && u.id !== tru).map((u) => <option key={u.id} value={u.id}>{u.ho_ten} ({u.phong_ban})</option>)}
+    </select>
+  );
+};
+
+const MuonForm: React.FC<{ hoSo: HoSoGoc; onClose: () => void }> = ({ hoSo, onClose }) => {
+  const { createPhieuMuon, canManageHoSoGoc, currentUser, config } = useApp();
+  const [nguoi, setNguoi] = useState(canManageHoSoGoc() ? '' : currentUser!.id);
+  const [han, setHan] = useState('');
+  const [mucDich, setMucDich] = useState('');
+  return (
+    <FormModal title={`Phiếu yêu cầu mượn ${hoSo.ma_ho_so}`} submitText="Gửi yêu cầu mượn" onClose={onClose}
+      onSubmit={() => createPhieuMuon({ ho_so_id: hoSo.id, nguoi_muon_id: nguoi, han_tra: han, muc_dich: mucDich })}>
+      <p style={{ marginTop: 0 }}>{hoSo.ten_ho_so}</p>
+      <div className="form-grid">
+        <Field label="Người mượn" req>
+          {canManageHoSoGoc() ? <NguoiSelect value={nguoi} onChange={setNguoi} /> : <input className="input" disabled value={`${currentUser!.ho_ten} (${currentUser!.phong_ban})`} />}
+        </Field>
+        <Field label="Hạn trả" req><input type="date" className="input" required min={config.ngay_he_thong} value={han} onChange={(e) => setHan(e.target.value)} /></Field>
+        <Field label="Mục đích mượn" req full><textarea className="textarea" required value={mucDich} onChange={(e) => setMucDich(e.target.value)} /></Field>
+      </div>
+    </FormModal>
+  );
+};
+
+const GiaoForm: React.FC<{ hoSo: HoSoGoc; phieu: PhieuMuonTra; onClose: () => void }> = ({ hoSo, phieu, onClose }) => {
+  const { xacNhanGiao } = useApp();
+  const s = hoSo.so_luong;
+  const [soLuong, setSoLuong] = useState<SoNhap>({ ban_chinh: String(s.ban_chinh), phu_luc: String(s.phu_luc), so_trang: String(s.so_trang) });
+  const [tinhTrang, setTinhTrang] = useState('');
+  return (
+    <FormModal title={`Bàn giao ${hoSo.ma_ho_so} cho ${phieu.nguoi_muon}`} submitText="Xác nhận đã giao" onClose={onClose}
+      onSubmit={() => xacNhanGiao(phieu.id, thanhSo(soLuong), tinhTrang)}>
+      <p style={{ marginTop: 0 }}>Ghi đúng số lượng thực giao. Khi trả, hệ thống so với số này. Sau bước này {phieu.nguoi_muon} phải tự xác nhận đã nhận.</p>
+      <div className="form-grid">
+        <SoLuongInput value={soLuong} onChange={setSoLuong} />
+        <Field label="Tình trạng khi giao" req full><input className="input" required placeholder="VD: Nguyên vẹn, đủ dấu giáp lai" value={tinhTrang} onChange={(e) => setTinhTrang(e.target.value)} /></Field>
+      </div>
+    </FormModal>
+  );
+};
+
+const ChuyenForm: React.FC<{ hoSo: HoSoGoc; phieu: PhieuMuonTra; onClose: () => void }> = ({ hoSo, phieu, onClose }) => {
+  const { chuyenTiepHoSo } = useApp();
+  const giu = nguoiDangGiu(phieu);
+  const [nguoi, setNguoi] = useState('');
+  const [ghiChu, setGhiChu] = useState('');
+  return (
+    <FormModal title={`Chuyển tiếp ${hoSo.ma_ho_so}`} submitText="Gửi yêu cầu chuyển tiếp" onClose={onClose} onSubmit={() => chuyenTiepHoSo(phieu.id, nguoi, ghiChu)}>
+      <p style={{ marginTop: 0 }}><strong>{giu.ten}</strong> vẫn chịu trách nhiệm cho đến khi người nhận xác nhận.</p>
+      <div className="form-grid">
+        <Field label="Chuyển cho" req><NguoiSelect value={nguoi} onChange={setNguoi} tru={giu.id} /></Field>
+        <Field label="Ghi chú"><input className="input" value={ghiChu} onChange={(e) => setGhiChu(e.target.value)} /></Field>
+      </div>
+    </FormModal>
+  );
+};
+
+const TraForm: React.FC<{ hoSo: HoSoGoc; phieu: PhieuMuonTra; onClose: () => void }> = ({ hoSo, phieu, onClose }) => {
+  const { returnHoSo } = useApp();
+  const [soLuong, setSoLuong] = useState<SoNhap>(SO_TRONG);
+  const [nguyenVen, setNguyenVen] = useState<'' | 'co' | 'khong'>('');
+  const [ghiChu, setGhiChu] = useState('');
+  const daNhap = Object.values(soLuong).every((v) => v.trim() !== '') && nguyenVen !== '';
+  const du = phieu.so_luong_giao !== null && khopSoLuong(phieu.so_luong_giao, thanhSo(soLuong));
+  const dat = du && nguyenVen === 'co';
+  return (
+    <FormModal title={`Kiểm tra trả ${hoSo.ma_ho_so}`} submitText={daNhap && !dat ? 'Ghi biên bản sai lệch' : 'Xác nhận trả, đưa về kho'} danger={daNhap && !dat} onClose={onClose}
+      onSubmit={() => returnHoSo({ phieu_id: phieu.id, so_luong: thanhSo(soLuong), nguyen_ven: nguyenVen === 'co', ghi_chu: ghiChu })}>
+      <p style={{ marginTop: 0 }}>
+        Lúc giao: <strong>{soLuongText(phieu.so_luong_giao)}</strong>. Tình trạng: {phieu.tinh_trang_giao}.<br />Nhập số lượng đếm được khi nhận lại.
+      </p>
+      <div className="form-grid">
+        <SoLuongInput value={soLuong} onChange={setSoLuong} />
+        <Field label="Tình trạng khi trả" req>
+          <select className="select" required value={nguyenVen} onChange={(e) => setNguyenVen(e.target.value as typeof nguyenVen)}>
+            <option value="">Chọn sau khi kiểm tra</option>
+            <option value="co">Nguyên vẹn</option>
+            <option value="khong">Hư hỏng, rách, sai khác</option>
+          </select>
+        </Field>
+        <Field label="Ghi chú / nội dung sai lệch" req={daNhap && !dat}><input className="input" value={ghiChu} onChange={(e) => setGhiChu(e.target.value)} /></Field>
+      </div>
+      {daNhap && (
+        <div className={`alert ${dat ? 'alert-success' : 'alert-danger'}`} style={{ marginTop: 14 }}>
+          {dat ? 'Đủ số lượng và nguyên vẹn. Hồ sơ sẽ về trạng thái Đang lưu kho.' : `${du ? 'Hồ sơ không nguyên vẹn' : 'Số lượng không khớp lúc giao'}. Hồ sơ chưa được đưa về kho, người mượn vẫn chịu trách nhiệm.`}
+        </div>
+      )}
+    </FormModal>
+  );
+};
+
+const ViTriForm: React.FC<{ hoSo: HoSoGoc; onClose: () => void }> = ({ hoSo, onClose }) => {
+  const { capNhatViTri } = useApp();
+  const [v, setV] = useState(hoSo.vi_tri);
+  return (
+    <FormModal title={`Đổi vị trí lưu ${hoSo.ma_ho_so}`} submitText="Lưu vị trí" onClose={onClose} onSubmit={() => capNhatViTri(hoSo.id, v)}>
+      <div className="form-grid"><ViTriInput value={v} onChange={setV} /></div>
+    </FormModal>
+  );
+};
+
+const BanMemForm: React.FC<{ hoSo: HoSoGoc; onClose: () => void }> = ({ hoSo, onClose }) => {
+  const { uploadHoSoBanMem, currentUser } = useApp();
+  const [files, setFiles] = useState<File[]>([]);
+  const [loai, setLoai] = useState<BanMemHoSoGoc['loai_ban']>(hoSo.ban_mems.length ? 'CAP_NHAT' : 'BAN_SCAN_GOC');
+  const [phienBan, setPhienBan] = useState(hoSo.ban_mems.length ? '' : 'v1.0');
+  const [nguoi, setNguoi] = useState(currentUser?.ho_ten ?? '');
+  const [ghiChu, setGhiChu] = useState('');
+  return (
+    <FormModal title={`Bổ sung bản mềm cho ${hoSo.ma_ho_so}`} submitText="Lưu bản mềm" onClose={onClose}
+      onSubmit={() => files[0] ? uploadHoSoBanMem(hoSo.id, files[0], { loai_ban: loai, phien_ban: phienBan, nguoi_doi_chieu: nguoi, ghi_chu: ghiChu }) : { ok: false, error: 'Vui lòng chọn file.' }}>
+      <FilePicker files={files} onChange={(f) => setFiles(f.slice(-1))} title="Chọn hoặc kéo thả một file" />
+      <div className="form-grid" style={{ marginTop: 14 }}>
+        <Field label="Loại bản" req>
+          <select className="select" value={loai} onChange={(e) => setLoai(e.target.value as typeof loai)}>
+            {Object.entries(LOAI_BAN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </Field>
+        <Field label="Phiên bản / tên phụ lục" req><input className="input" required placeholder="VD: v2.0, Phụ lục 01" value={phienBan} onChange={(e) => setPhienBan(e.target.value)} /></Field>
+        <Field label="Người đối chiếu với bản cứng" req><input className="input" required value={nguoi} onChange={(e) => setNguoi(e.target.value)} /></Field>
+        <Field label="Ghi chú"><input className="input" value={ghiChu} onChange={(e) => setGhiChu(e.target.value)} /></Field>
+      </div>
+    </FormModal>
+  );
+};
+
+const TRANG_THAI_FORM = {
+  'thanh-ly': { title: 'Thanh lý hoặc bàn giao ra ngoài', to: 'DA_THANH_LY', label: 'Lý do, đơn vị nhận, số biên bản' },
+  'bao-mat': { title: 'Báo mất / thất lạc', to: 'BAO_MAT', label: 'Hoàn cảnh, thời điểm phát hiện' },
+  'tim-thay': { title: 'Tìm thấy, nhập lại kho', to: 'DANG_LUU_KHO', label: 'Nơi tìm thấy, tình trạng' },
+} as const;
+
+const TrangThaiForm: React.FC<{ kind: keyof typeof TRANG_THAI_FORM; hoSo: HoSoGoc; onClose: () => void }> = ({ kind, hoSo, onClose }) => {
+  const { doiTrangThaiHoSo } = useApp();
+  const [lyDo, setLyDo] = useState('');
+  const c = TRANG_THAI_FORM[kind];
+  return (
+    <FormModal title={`${c.title}: ${hoSo.ma_ho_so}`} submitText="Xác nhận" danger={kind !== 'tim-thay'} onClose={onClose} onSubmit={() => doiTrangThaiHoSo(hoSo.id, c.to, lyDo)}>
+      <Field label={c.label} req><textarea className="textarea" required value={lyDo} onChange={(e) => setLyDo(e.target.value)} /></Field>
+    </FormModal>
+  );
+};
+
+const LOAI_BAN: Record<BanMemHoSoGoc['loai_ban'], string> = {
+  BAN_SCAN_GOC: 'Bản scan từ hồ sơ gốc',
+  PHU_LUC: 'Phụ lục đi kèm',
+  CAP_NHAT: 'Phiên bản cập nhật',
+};
+export const LoaiBanLabel: React.FC<{ loai: BanMemHoSoGoc['loai_ban'] }> = ({ loai }) => <>{LOAI_BAN[loai]}</>;
+
+export const HoSoForm: React.FC<{ action: HoSoAction; onClose: () => void }> = ({ action: a, onClose }) => {
+  switch (a.kind) {
+    case 'nhap': return <NhapForm tuVanBan={a.tuVanBan} onClose={onClose} />;
+    case 'muon': return <MuonForm hoSo={a.hoSo} onClose={onClose} />;
+    case 'giao': return <GiaoForm hoSo={a.hoSo} phieu={a.phieu} onClose={onClose} />;
+    case 'chuyen': return <ChuyenForm hoSo={a.hoSo} phieu={a.phieu} onClose={onClose} />;
+    case 'tra': return <TraForm hoSo={a.hoSo} phieu={a.phieu} onClose={onClose} />;
+    case 'vi-tri': return <ViTriForm hoSo={a.hoSo} onClose={onClose} />;
+    case 'ban-mem': return <BanMemForm hoSo={a.hoSo} onClose={onClose} />;
+    default: return <TrangThaiForm kind={a.kind} hoSo={a.hoSo} onClose={onClose} />;
+  }
+};
