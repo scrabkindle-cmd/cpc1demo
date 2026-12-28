@@ -2,16 +2,14 @@ import React from 'react';
 import { useApp } from '../store/AppContext';
 import type { ActiveTab } from '../types';
 import { hanTraText, nguoiDangGiu, soNgayConLai } from '../utils/hoSo';
-import { diffDays, formatDateVN, padNumber } from '../utils/vietnamese';
+import { formatDateVN, padNumber } from '../utils/vietnamese';
 import {
   IconAlert,
   IconBookmark,
-  IconClock,
   IconFileText,
   IconInbox,
   IconLock,
   IconSend,
-  IconUpload,
 } from './Icons';
 import { StatusBadge } from './StatusBadge';
 
@@ -27,7 +25,6 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate, onOpenDoc, onOpenHo
     vanBans,
     soVbs,
     soTrongs,
-    attachments,
     config,
     canViewDoc,
     canRegisterIncoming,
@@ -44,25 +41,6 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate, onOpenDoc, onOpenHo
 
   const outgoingDocs = visibleDocs.filter((v) => bookMap.get(v.so_vb_id)?.huong === 'DI');
   const incomingDocs = visibleDocs.filter((v) => bookMap.get(v.so_vb_id)?.huong === 'DEN');
-
-  // Pending scan outgoing docs
-  const missingScanDocs = outgoingDocs
-    .filter((v) => {
-      if (v.trang_thai !== 'DA_CAP_SO') return false;
-      const hasFile = attachments.some((a) => a.van_ban_id === v.id);
-      return !hasFile;
-    })
-    .map((v) => {
-      const days = diffDays(config.ngay_he_thong, v.ngay_vb);
-      const overdue = days - config.so_ngay_nhac_scan;
-      return { doc: v, daysSince: days, overdueDays: overdue > 0 ? days : 0 };
-    })
-    .sort((a, b) => b.daysSince - a.daysSince);
-
-  const overdueCount = missingScanDocs.filter((x) => x.overdueDays > 0).length;
-
-  // Incoming docs awaiting processing
-  const pendingIncoming = incomingDocs.filter((v) => v.trang_thai === 'DA_CAP_SO');
 
   // Hồ sơ gốc quá hạn / gần hạn trả
   const canhBaoHoSo = phieuMuonTras
@@ -133,26 +111,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate, onOpenDoc, onOpenHo
 
         <div className="kpi-card">
           <div>
-            <div className="kpi-label">Văn bản chưa có bản scan</div>
-            <div className="kpi-value tabular" style={{ color: overdueCount > 0 ? '#e11d48' : undefined }}>
-              {missingScanDocs.length}
-            </div>
+            <div className="kpi-label">Văn bản đến (được phép xem)</div>
+            <div className="kpi-value tabular">{incomingDocs.length}</div>
             <div className="kpi-sub">
-              {overdueCount > 0
-                ? `${overdueCount} văn bản quá hạn > ${config.so_ngay_nhac_scan} ngày`
-                : 'Không có văn bản quá hạn'}
+              {incomingDocs.filter((v) => v.trang_thai === 'DA_CO_SCAN').length} đã có scan
             </div>
-          </div>
-          <div className="kpi-icon" style={{ background: '#fff1f2', color: '#e11d48' }}>
-            <IconAlert size={20} />
-          </div>
-        </div>
-
-        <div className="kpi-card">
-          <div>
-            <div className="kpi-label">Văn bản đến chưa có bản scan</div>
-            <div className="kpi-value tabular">{pendingIncoming.length}</div>
-            <div className="kpi-sub">Tổng {incomingDocs.length} văn bản đến</div>
           </div>
           <div className="kpi-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
             <IconInbox size={20} />
@@ -206,150 +169,6 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate, onOpenDoc, onOpenHo
           </div>
         </div>
       )}
-
-      {/* Việc cần làm: 2 columns */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
-          gap: 20,
-          marginBottom: 22,
-        }}
-      >
-        {/* Column 1: Văn bản đi chưa có bản scan */}
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">
-              <IconClock size={18} />
-              Văn bản đi chưa có bản scan
-              <span className="badge badge-amber">{missingScanDocs.length}</span>
-            </h3>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Nhắc sau {config.so_ngay_nhac_scan} ngày
-            </span>
-          </div>
-          <div className="card-body" style={{ padding: 0 }}>
-            {missingScanDocs.length === 0 ? (
-              <div style={{ padding: 28, textAlign: 'center', color: 'var(--text-muted)' }}>
-                Tất cả văn bản đi đã được tải bản scan đầy đủ.
-              </div>
-            ) : (
-              missingScanDocs.map(({ doc, overdueDays }) => (
-                <div
-                  key={doc.id}
-                  style={{
-                    padding: '14px 20px',
-                    borderBottom: '1px solid var(--border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 14,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <strong className="tabular" style={{ color: '#1e3a8a' }}>
-                        {doc.ky_hieu}
-                      </strong>
-                      <StatusBadge status={doc.trang_thai} overdueDays={overdueDays} />
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 13,
-                        color: 'var(--text-primary)',
-                        marginTop: 4,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {doc.trich_yeu}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      Ngày VB: {formatDateVN(doc.ngay_vb)} · Người tạo: {doc.nguoi_tao_ten}
-                    </div>
-                  </div>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onOpenDoc(doc.id)}
-                  >
-                    <IconUpload size={14} /> Tải scan
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Column 2: Văn bản đến chưa có bản scan */}
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">
-              <IconInbox size={18} />
-              Văn bản đến chưa có bản scan
-              <span className="badge badge-blue">{pendingIncoming.length}</span>
-            </h3>
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => onNavigate('documents')}
-            >
-              Xem tất cả →
-            </button>
-          </div>
-          <div className="card-body" style={{ padding: 0 }}>
-            {pendingIncoming.length === 0 ? (
-              <div style={{ padding: 28, textAlign: 'center', color: 'var(--text-muted)' }}>
-                Tất cả văn bản đến đã có bản scan.
-              </div>
-            ) : (
-              pendingIncoming.map((doc) => (
-                <div
-                  key={doc.id}
-                  style={{
-                    padding: '14px 20px',
-                    borderBottom: '1px solid var(--border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 14,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span className="badge badge-emerald tabular">Số đến: {padNumber(doc.so)}</span>
-                      <strong style={{ fontSize: 13 }}>{doc.ky_hieu}</strong>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        · {doc.noi_gui}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 13,
-                        color: 'var(--text-primary)',
-                        marginTop: 4,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {doc.trich_yeu}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      Ngày đến: {formatDateVN(doc.ngay_den)} · Xử lý: {doc.noi_nhan.join(', ')}
-                    </div>
-                  </div>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onOpenDoc(doc.id)}
-                  >
-                    Chi tiết
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
 
       {/* Recent Documents */}
       <div className="card">

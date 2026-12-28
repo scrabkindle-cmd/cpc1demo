@@ -68,6 +68,7 @@ interface ToastMessage {
 
 export interface IssueOutgoingInput {
   so_vb_id: string;
+  so?: number; // số được chọn chủ động từ dãy số liên tục (nếu > so_hien_tai + 1 sẽ tự đưa các số nhỏ hơn vào số trống)
   ngay_vb: string;
   trich_yeu: string;
   nguoi_ky: string;
@@ -182,11 +183,18 @@ interface AppContextValue extends AppState {
   getNextSubSuffix: (soVbId: string, soGoc: number) => string;
   getFreeBlanksForDate: (soVbId: string, ngayVb: string) => SoTrong[];
   getSubBase: (soVbId: string, ngay: string) => number | null;
+  getAdjacentDateBounds: (
+    soVbId: string,
+    so: number,
+    hauTo?: string,
+    excludeId?: string
+  ) => { minDate: string | null; maxDate: string | null };
   // Core operations
   issueOutgoingDoc: (input: IssueOutgoingInput) => { ok: boolean; doc?: VanBan; error?: string };
   issueBlankNumber: (input: IssueBlankInput) => { ok: boolean; doc?: VanBan; error?: string };
   issueSubNumber: (input: IssueSubNumberInput) => { ok: boolean; doc?: VanBan; error?: string };
   addManualBlanks: (soVbId: string, count: number, lyDo: string) => { ok: boolean; count?: number; error?: string };
+  updateBlankDate: (soTrongId: string, newDate: string) => { ok: boolean; error?: string };
   issueIncomingDoc: (input: IssueIncomingInput) => Promise<{ ok: boolean; doc?: VanBan; error?: string }>;
   createInternalDoc: (input: CreateInternalDocInput) => Promise<{ ok: boolean; doc?: VanBan; error?: string }>;
   // Hồ sơ gốc operations
@@ -203,7 +211,7 @@ interface AppContextValue extends AppState {
   returnHoSo: (input: ReturnHoSoInput) => KetQua;
   canManageHoSoGoc: () => boolean;
   canViewHoSo: (hs: HoSoGoc) => boolean;
-  updateDocument: (docId: string, updates: Partial<Pick<VanBan, 'trich_yeu' | 'nguoi_ky' | 'noi_gui' | 'noi_nhan' | 'ghi_chu' | 'loai_vb_ten' | 'la_mat'>>) => { ok: boolean; error?: string };
+  updateDocument: (docId: string, updates: Partial<Pick<VanBan, 'ngay_vb' | 'trich_yeu' | 'nguoi_ky' | 'noi_gui' | 'noi_nhan' | 'ghi_chu' | 'loai_vb_ten' | 'la_mat'>>) => { ok: boolean; error?: string };
   cancelDocument: (docId: string, lyDo: string) => { ok: boolean; error?: string };
   uploadAttachments: (doc: VanBan, files: File[]) => Promise<{ ok: boolean; count: number; error?: string }>;
   markNotificationRead: (notifId: string) => void;
@@ -440,6 +448,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const getSubBase = (soVbId: string, ngay: string) => soGocChoNgay(state.vanBans, state.soTrongs, soVbId, ngay);
 
+  // Khoảng ngày hợp lệ cho số (so, hauTo) trong sổ: chỉ được nằm giữa ngày của số liền kề trước và số liền kề sau
+  const getAdjacentDateBounds = (
+    soVbId: string,
+    so: number,
+    hauTo = '',
+    excludeId?: string
+  ): { minDate: string | null; maxDate: string | null } => {
+    const book = state.soVbs.find((s) => s.id === soVbId);
+    const cmp = (aSo: number, aHauTo: string, bSo: number, bHauTo: string) =>
+      aSo !== bSo ? aSo - bSo : aHauTo.localeCompare(bHauTo);
+
+    const entries: { so: number; hauTo: string; date: string }[] = [];
+    state.vanBans.forEach((v) => {
+      if (v.so_vb_id === soVbId && v.so > 0 && v.id !== excludeId) {
+        entries.push({ so: v.so, hauTo: v.hau_to, date: v.ngay_vb });
+      }
+    });
+    state.soTrongs.forEach((st) => {
+      if (st.so_vb_id === soVbId && st.trang_thai === 'TRONG' && st.id !== excludeId) {
+        entries.push({ so: st.so, hauTo: '', date: st.ngay_giu });
+      }
+    });
+
+    let prev: { so: number; hauTo: string; date: string } | null = null;
+    let next: { so: number; hauTo: string; date: string } | null = null;
+    for (const e of entries) {
+      const c = cmp(e.so, e.hauTo, so, hauTo);
+      if (c < 0 && (!prev || cmp(e.so, e.hauTo, prev.so, prev.hauTo) > 0)) prev = e;
+      if (c > 0 && (!next || cmp(e.so, e.hauTo, next.so, next.hauTo) < 0)) next = e;
+    }
+
+    const yearStart = book ? `${book.nam}-01-01` : null;
+    const yearEnd = book ? `${book.nam}-12-31` : state.config.ngay_he_thong;
+
+    const minDate = prev ? prev.date : yearStart;
+    const maxDate = next ? next.date : yearEnd;
+    return { minDate, maxDate };
+  };
+
+  const validateAdjacentDate = (
+    soVbId: string,
+    so: number,
+    hauTo: string,
+    newDate: string,
+    excludeId?: string
+  ): string | null => {
+    if (!newDate) return 'Ngày văn bản không hợp lệ.';
+    const book = state.soVbs.find((s) => s.id === soVbId);
+    if (book && Number(newDate.slice(0, 4)) !== book.nam) {
+      return `Ngày văn bản phải thuộc năm ${book.nam}.`;
+    }
+    const { minDate, maxDate } = getAdjacentDateBounds(soVbId, so, hauTo, excludeId);
+    if (minDate && newDate < minDate) {
+      return `Ngày văn bản không được trước ngày số liền kề trước (${formatDateVN(minDate)}).`;
+    }
+    if (maxDate && newDate > maxDate) {
+      return `Ngày văn bản không được sau ngày số liền kề sau (${formatDateVN(maxDate)}).`;
+    }
+    return null;
+  };
+
   const getNextSubSuffix = (soVbId: string, soGoc: number): string => {
     const existing = state.vanBans
       .filter((v) => v.so_vb_id === soVbId && v.so === soGoc && v.hau_to)
@@ -514,7 +583,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!input.trich_yeu.trim()) return 'Vui lòng nhập trích yếu nội dung.';
     if (input.trich_yeu.trim().length > 500) return 'Trích yếu nội dung tối đa 500 ký tự.';
     if (!input.nguoi_ky.trim()) return 'Vui lòng chọn người ký.';
-    if (input.noi_nhan.length === 0) return 'Vui lòng nhập nơi nhận văn bản.';
     return null;
   };
 
@@ -529,29 +597,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { book } as const;
   };
 
-  // Lấy số thường: số kế tiếp của sổ (chốt khi bấm Xác nhận)
+  // Lấy số văn bản đi (chủ động chọn số trong dãy liên tục; các số nhỏ hơn chưa dùng sẽ tự đưa vào số trống)
   const issueOutgoingDoc = (input: IssueOutgoingInput) => {
     const invalid = validateOutgoingInput(input);
     if (invalid) return { ok: false, error: invalid };
     const found = getOutgoingBook(input.so_vb_id, input.ngay_vb);
     if ('error' in found) return { ok: false, error: found.error };
     const book = found.book;
-    const homNay = state.config.ngay_he_thong;
-    if (input.ngay_vb < homNay) {
-      return {
-        ok: false,
-        error: 'Ngày văn bản là ngày đã qua — vui lòng chọn số trống của đúng ngày đó.',
-      };
-    }
 
-    if (input.ngay_vb > homNay) {
-      return { ok: false, error: 'Không lấy số trước cho ngày chưa đến. Nếu cần để dành số, hãy cách số trống thủ công.' };
+    const so = input.so !== undefined ? input.so : book.so_hien_tai + 1;
+    if (!Number.isInteger(so) || so <= book.so_hien_tai) {
+      return { ok: false, error: `Số ${padNumber(so)} đã qua hoặc không hợp lệ.` };
     }
-    if (book.ngay_cap_gan_nhat && book.ngay_cap_gan_nhat > homNay) {
-      return { ok: false, error: `Sổ đã cấp số cho ngày ${formatDateVN(book.ngay_cap_gan_nhat)}, sau ngày hệ thống.` };
-    }
+    const adjErr = validateAdjacentDate(book.id, so, '', input.ngay_vb);
+    if (adjErr) return { ok: false, error: adjErr };
 
-    const so = book.so_hien_tai + 1;
     if (isDuplicateNumber(book.id, so, '')) {
       return { ok: false, error: `Số ${padNumber(so)} đã tồn tại trong sổ, vui lòng thử lại.` };
     }
@@ -560,6 +620,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (trung) return { ok: false, error: trung };
     const newDoc = buildOutgoingDoc(book, so, '', input, kyHieuAuto, false, '');
 
+    // Tự động đưa các số nhỏ hơn chưa được chọn (từ so_hien_tai + 1 đến so - 1) vào danh sách số trống
+    const autoBlanks: SoTrong[] = [];
+    for (let k = book.so_hien_tai + 1; k < so; k++) {
+      const exists =
+        state.vanBans.some((v) => v.so_vb_id === book.id && v.so === k && !v.hau_to) ||
+        state.soTrongs.some((st) => st.so_vb_id === book.id && st.so === k);
+      if (!exists) {
+        autoBlanks.push({
+          id: generateId('st'),
+          so_vb_id: book.id,
+          so: k,
+          ngay_giu: input.ngay_vb,
+          trang_thai: 'TRONG',
+          nguon: 'THU_CONG',
+          ly_do: `Số trống tự động khi chọn số ${padNumber(so)}/${book.nam}`,
+          van_ban_id: null,
+        });
+      }
+    }
+
     const newLog: NhatKy = {
       id: generateId('log'),
       nguoi_dung_id: currentUser!.id,
@@ -567,17 +647,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hanh_dong: 'CAP_SO_DI',
       doi_tuong_loai: 'VAN_BAN',
       doi_tuong_id: newDoc.id,
-      mo_ta: `Cấp số văn bản đi ${newDoc.ky_hieu}`,
+      mo_ta:
+        autoBlanks.length > 0
+          ? `Cấp số văn bản đi ${newDoc.ky_hieu} (tự động đưa ${autoBlanks.length} số nhỏ hơn vào số trống)`
+          : `Cấp số văn bản đi ${newDoc.ky_hieu}`,
       du_lieu_cu: null,
-      du_lieu_moi: { so: newDoc.so, ky_hieu: newDoc.ky_hieu, trang_thai: 'DA_CAP_SO' },
+      du_lieu_moi: {
+        so: newDoc.so,
+        ky_hieu: newDoc.ky_hieu,
+        trang_thai: 'DA_CAP_SO',
+        so_trong_tu_dong: autoBlanks.length,
+      },
       thoi_gian: nowIso(),
     };
+
+    const nextLatestDate =
+      !book.ngay_cap_gan_nhat || input.ngay_vb > book.ngay_cap_gan_nhat
+        ? input.ngay_vb
+        : book.ngay_cap_gan_nhat;
 
     setState((prev) => ({
       ...prev,
       soVbs: prev.soVbs.map((s) =>
-        s.id === book.id ? { ...s, so_hien_tai: so, ngay_cap_gan_nhat: homNay } : s
+        s.id === book.id ? { ...s, so_hien_tai: Math.max(s.so_hien_tai, so), ngay_cap_gan_nhat: nextLatestDate } : s
       ),
+      soTrongs: autoBlanks.length > 0 ? [...prev.soTrongs, ...autoBlanks] : prev.soTrongs,
       vanBans: [newDoc, ...prev.vanBans],
       logs: [newLog, ...prev.logs],
     }));
@@ -596,12 +690,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const found = getOutgoingBook(blank.so_vb_id, input.ngay_vb);
     if ('error' in found) return { ok: false, error: found.error };
     const book = found.book;
-    if (input.ngay_vb !== blank.ngay_giu) {
-      return {
-        ok: false,
-        error: `Số trống ${padNumber(blank.so)} thuộc ngày ${blank.ngay_giu.split('-').reverse().join('/')}, ngày văn bản phải trùng ngày này.`,
-      };
-    }
+    const adjErr = validateAdjacentDate(book.id, blank.so, '', input.ngay_vb, blank.id);
+    if (adjErr) return { ok: false, error: adjErr };
     if (isDuplicateNumber(book.id, blank.so, '')) {
       return { ok: false, error: `Số ${padNumber(blank.so)} đã được gắn với văn bản khác.` };
     }
@@ -628,7 +718,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setState((prev) => ({
       ...prev,
       soTrongs: prev.soTrongs.map((st) =>
-        st.id === blank.id ? { ...st, trang_thai: 'DA_DUNG', van_ban_id: newDoc.id } : st
+        st.id === blank.id
+          ? { ...st, ngay_giu: input.ngay_vb, trang_thai: 'DA_DUNG', van_ban_id: newDoc.id }
+          : st
       ),
       vanBans: [newDoc, ...prev.vanBans],
       logs: [newLog, ...prev.logs],
@@ -1232,13 +1324,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
 
+  // Sửa ngày của số trống theo ngày liền kề trước/sau
+  const updateBlankDate = (soTrongId: string, newDate: string) => {
+    if (!currentUser || (!canManageBlanks() && !canUseBlankNumbers())) {
+      return { ok: false, error: 'Bạn không có quyền sửa ngày số trống.' };
+    }
+    const blank = state.soTrongs.find((st) => st.id === soTrongId && st.trang_thai === 'TRONG');
+    if (!blank) return { ok: false, error: 'Không tìm thấy số trống.' };
+    if (blank.ngay_giu === newDate) return { ok: true };
+    const adjErr = validateAdjacentDate(blank.so_vb_id, blank.so, '', newDate, blank.id);
+    if (adjErr) return { ok: false, error: adjErr };
+
+    const newLog: NhatKy = {
+      id: generateId('log'),
+      nguoi_dung_id: currentUser.id,
+      nguoi_dung_ten: currentUser.ho_ten,
+      hanh_dong: 'SUA_VAN_BAN',
+      doi_tuong_loai: 'SO_TRONG',
+      doi_tuong_id: blank.id,
+      mo_ta: `Sửa ngày số trống ${padNumber(blank.so)}: ${formatDateVN(blank.ngay_giu)} → ${formatDateVN(newDate)}`,
+      du_lieu_cu: { ngay_giu: blank.ngay_giu },
+      du_lieu_moi: { ngay_giu: newDate },
+      thoi_gian: nowIso(),
+    };
+
+    setState((prev) => ({
+      ...prev,
+      soTrongs: prev.soTrongs.map((st) => (st.id === soTrongId ? { ...st, ngay_giu: newDate } : st)),
+      logs: [newLog, ...prev.logs],
+    }));
+    addToast(`Đã cập nhật ngày số trống ${padNumber(blank.so)} thành ${formatDateVN(newDate)}.`, 'success');
+    return { ok: true };
+  };
+
   // Edit metadata (never edits so)
   const updateDocument = (
     docId: string,
     updates: Partial<
       Pick<
         VanBan,
-        'trich_yeu' | 'nguoi_ky' | 'noi_gui' | 'noi_nhan' | 'ghi_chu' | 'loai_vb_ten' | 'la_mat'
+        'ngay_vb' | 'trich_yeu' | 'nguoi_ky' | 'noi_gui' | 'noi_nhan' | 'ghi_chu' | 'loai_vb_ten' | 'la_mat'
       >
     >
   ) => {
@@ -1246,6 +1371,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const doc = state.vanBans.find((v) => v.id === docId);
     if (!doc) return { ok: false, error: 'Không tìm thấy văn bản.' };
     if (!canEditDoc(doc)) return { ok: false, error: 'Bạn không có quyền sửa văn bản này.' };
+
+    if (updates.ngay_vb !== undefined && updates.ngay_vb !== doc.ngay_vb) {
+      const book = state.soVbs.find((s) => s.id === doc.so_vb_id);
+      if (book?.huong === 'DI' && doc.so > 0) {
+        const adjErr = validateAdjacentDate(doc.so_vb_id, doc.so, doc.hau_to, updates.ngay_vb, doc.id);
+        if (adjErr) return { ok: false, error: adjErr };
+      }
+    }
 
     const oldData: Record<string, unknown> = {};
     const newData: Record<string, unknown> = {};
@@ -1753,10 +1886,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getNextSubSuffix,
         getFreeBlanksForDate,
         getSubBase,
+        getAdjacentDateBounds,
         issueOutgoingDoc,
         issueBlankNumber,
         issueSubNumber,
         addManualBlanks,
+        updateBlankDate,
         issueIncomingDoc,
         createInternalDoc,
         createHoSoGoc,

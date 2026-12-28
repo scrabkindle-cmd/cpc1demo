@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { DANH_BA_NGUOI_KY } from '../data/mockData';
 import { useApp } from '../store/AppContext';
-import { RecipientInput } from './RecipientInput';
 import { exportToExcel, formatDateVN, padNumber } from '../utils/vietnamese';
 import { IconDownload } from './Icons';
 import type { SoTrong } from '../types';
@@ -10,7 +9,7 @@ interface FormState {
   ngay_vb: string;
   trich_yeu: string;
   nguoi_ky: string;
-  noi_nhan: string[];
+  noi_nhan: string;
   ghi_chu: string;
   ky_hieu: string;
   ly_do: string;
@@ -28,7 +27,7 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
   const books = soVbs.filter((s) => s.huong === 'DI' && canViewBook(s));
   const [bookId, setBookId] = useState(books[0]?.id || '');
   const [mode, setMode] = useState<Mode>(null);
-  const empty: FormState = { ngay_vb: config.ngay_he_thong, trich_yeu: '', nguoi_ky: '', noi_nhan: [], ghi_chu: '', ky_hieu: '', ly_do: '' };
+  const empty: FormState = { ngay_vb: config.ngay_he_thong, trich_yeu: '', nguoi_ky: '', noi_nhan: '', ghi_chu: '', ky_hieu: '', ly_do: '' };
   const [form, setForm] = useState<FormState>(empty);
   const [manualCount, setManualCount] = useState('20');
   const [error, setError] = useState('');
@@ -65,7 +64,7 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
     }
     const base = {
       so_vb_id: bookId, ngay_vb: form.ngay_vb, trich_yeu: form.trich_yeu, nguoi_ky: form.nguoi_ky,
-      noi_nhan: form.noi_nhan, ghi_chu: form.ghi_chu, la_mat: false, ky_hieu: form.ky_hieu,
+      noi_nhan: form.noi_nhan.trim() ? [form.noi_nhan.trim()] : [], ghi_chu: form.ghi_chu, la_mat: false, ky_hieu: form.ky_hieu,
     };
     const r = mode?.kind === 'sub'
       ? issueSubNumber({ ...base, ly_do: form.ly_do })
@@ -179,7 +178,12 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
                   </div>
                   <div className="form-group">
                     <label className="form-label">Nơi nhận</label>
-                    <RecipientInput value={form.noi_nhan} onChange={(v) => setForm({ ...form, noi_nhan: v })} />
+                    <input
+                      className="input"
+                      value={form.noi_nhan}
+                      onChange={(e) => setForm({ ...form, noi_nhan: e.target.value })}
+                      placeholder="VD: Sở Y tế Hà Nội, Cục Quản lý Dược..."
+                    />
                   </div>
                   <div className="form-group">
                     <label className="form-label">Ghi chú</label>

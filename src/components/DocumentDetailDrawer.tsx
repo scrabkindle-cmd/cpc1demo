@@ -15,13 +15,13 @@ export const DocumentDetailDrawer: React.FC<{
 }> = ({ docId, onClose, onOpenHoSo, onNhapHoSo }) => {
   const {
     vanBans, soVbs, attachments, logs, canViewDoc, canEditDoc, canCancelDoc,
-    hoSoGocs, canManageHoSoGoc, canViewHoSo, updateDocument, cancelDocument, uploadAttachments, addToast,
+    hoSoGocs, canManageHoSoGoc, canViewHoSo, getAdjacentDateBounds, updateDocument, cancelDocument, uploadAttachments, addToast,
   } = useApp();
   const doc = vanBans.find((v) => v.id === docId);
   const fileRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'info' | 'files' | 'history'>('info');
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ trich_yeu: '', nguoi_ky: '', noi_gui: '', noi_nhan: '', ghi_chu: '' });
+  const [form, setForm] = useState({ ngay_vb: '', trich_yeu: '', nguoi_ky: '', noi_gui: '', noi_nhan: '', ghi_chu: '' });
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -41,6 +41,10 @@ export const DocumentDetailDrawer: React.FC<{
   }
 
   const book = soVbs.find((s) => s.id === doc.so_vb_id);
+  const dateBounds =
+    book?.huong === 'DI' && doc.so > 0
+      ? getAdjacentDateBounds(doc.so_vb_id, doc.so, doc.hau_to, doc.id)
+      : { minDate: null, maxDate: null };
   const files = attachments.filter((a) => a.van_ban_id === doc.id).sort((a, b) => b.phien_ban - a.phien_ban);
   const history = logs.filter((l) => l.doi_tuong_id === doc.id);
   const preview = files.find((f) => f.id === previewId);
@@ -48,7 +52,7 @@ export const DocumentDetailDrawer: React.FC<{
 
   const startEdit = () => {
     setForm({
-      trich_yeu: doc.trich_yeu, nguoi_ky: doc.nguoi_ky, noi_gui: doc.noi_gui,
+      ngay_vb: doc.ngay_vb, trich_yeu: doc.trich_yeu, nguoi_ky: doc.nguoi_ky, noi_gui: doc.noi_gui,
       noi_nhan: doc.noi_nhan.join('; '), ghi_chu: doc.ghi_chu,
     });
     setEditing(true);
@@ -64,6 +68,7 @@ export const DocumentDetailDrawer: React.FC<{
       return;
     }
     const r = updateDocument(doc.id, {
+      ngay_vb: form.ngay_vb,
       trich_yeu: form.trich_yeu.trim(),
       nguoi_ky: form.nguoi_ky.trim(),
       noi_gui: form.noi_gui.trim(),
@@ -155,6 +160,24 @@ export const DocumentDetailDrawer: React.FC<{
 
           {tab === 'info' && editing && (
             <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+              <div className="form-group">
+                <label className="form-label">
+                  <span>Ngày văn bản</span>
+                  {book?.huong === 'DI' && doc.so > 0 && (
+                    <span className="form-hint">
+                      Chỉ sửa trong khoảng liền kề: {dateBounds.minDate ? formatDateVN(dateBounds.minDate) : '…'} → {dateBounds.maxDate ? formatDateVN(dateBounds.maxDate) : '…'}
+                    </span>
+                  )}
+                </label>
+                <input
+                  type="date"
+                  className="input tabular"
+                  value={form.ngay_vb}
+                  min={dateBounds.minDate || undefined}
+                  max={dateBounds.maxDate || undefined}
+                  onChange={(e) => setForm({ ...form, ngay_vb: e.target.value })}
+                />
+              </div>
               <div className="form-group">
                 <label className="form-label">Trích yếu ({form.trich_yeu.length}/500)</label>
                 <textarea className="textarea" maxLength={500} value={form.trich_yeu} onChange={(e) => setForm({ ...form, trich_yeu: e.target.value })} />
