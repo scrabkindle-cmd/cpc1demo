@@ -17,7 +17,6 @@ import {
   IconLock,
   IconPlus,
 } from './Icons';
-import { RecipientInput } from './RecipientInput';
 import { FilePicker } from './FilePicker';
 
 interface Props {
@@ -47,10 +46,10 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [kyHieu, setKyHieu] = useState('');
   const [loaiVbTen, setLoaiVbTen] = useState('Công văn');
   const [ngayVb, setNgayVb] = useState(config.ngay_he_thong);
+  const [ngayDen, setNgayDen] = useState(config.ngay_he_thong);
   const [noiGui, setNoiGui] = useState('');
   const [trichYeu, setTrichYeu] = useState('');
-  const [nguoiKy, setNguoiKy] = useState('');
-  const [noiNhan, setNoiNhan] = useState<string[]>([]);
+  const [noiNhan, setNoiNhan] = useState('');
   const [ghiChu, setGhiChu] = useState('');
   const [laMat, setLaMat] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -64,8 +63,9 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [newBookYear, setNewBookYear] = useState(String(Number(config.ngay_he_thong.slice(0, 4)) + 1));
 
   const selectedBook = incomingBooks.find((b) => b.id === soVbId) || incomingBooks.find((b) => b.nam === namNay) || incomingBooks[0];
-  // Số đến chạy từ 01 kể từ 01/01 của năm ghi trên sổ, nên sổ năm khác chỉ để xem
-  const soDangMo = selectedBook?.nam === namNay;
+  // Số đến chạy từ 01 kể từ 01/01 của năm ghi trên sổ, nên sổ phải khớp năm của ngày đến
+  const namNgayDen = Number((ngayDen || config.ngay_he_thong).slice(0, 4));
+  const soDangMo = selectedBook?.nam === namNgayDen;
   const soDenDuKien = padNumber((selectedBook?.so_hien_tai || 0) + 1);
 
   const bookIncomingDocs = useMemo(
@@ -94,7 +94,7 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
 
   const handleExportIncoming = () => {
     if (!selectedBook) return;
-    const headers = ['STT', 'Số đến', 'Ngày đến', 'Số, ký hiệu nơi gửi', 'Ngày VB gốc', 'Nơi gửi', 'Trích yếu nội dung', 'Bộ phận / Người xử lý', 'Ghi chú'];
+    const headers = ['STT', 'Số đến', 'Ngày đến', 'Số, ký hiệu nơi gửi', 'Ngày VB gốc', 'Nơi gửi', 'Trích yếu nội dung', 'Đơn vị hoặc người nhận', 'Ghi chú'];
     const data = [...bookIncomingDocs].reverse().map((v, idx) => [
       idx + 1,
       padNumber(v.so),
@@ -145,10 +145,6 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       setError('Vui lòng điền đầy đủ các trường bắt buộc.');
       return;
     }
-    if (noiNhan.length === 0) {
-      setError('Vui lòng chọn ít nhất một bộ phận/người nhận xử lý.');
-      return;
-    }
 
     setSubmitting(true);
     const res = await issueIncomingDoc({
@@ -156,10 +152,11 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       ky_hieu: kyHieu,
       loai_vb_ten: loaiVbTen,
       ngay_vb: ngayVb,
+      ngay_den: ngayDen,
       noi_gui: noiGui,
       trich_yeu: trichYeu,
-      nguoi_ky: nguoiKy,
-      noi_nhan: noiNhan,
+      nguoi_ky: '',
+      noi_nhan: noiNhan.trim() ? [noiNhan.trim()] : [],
       ghi_chu: ghiChu,
       la_mat: laMat,
       files,
@@ -234,11 +231,11 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
               onClick={() => {
                 setCreatedDoc(null);
                 setKyHieu('');
+                setNgayDen(config.ngay_he_thong);
                 setTrichYeu('');
-                setNguoiKy('');
                 setGhiChu('');
                 setNoiGui('');
-                setNoiNhan([]);
+                setNoiNhan('');
                 setFiles([]);
               }}
             >
@@ -259,7 +256,7 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
             Vào sổ văn bản đến
           </h2>
           <span className="badge badge-emerald">
-            Ngày đến: {formatDateVN(config.ngay_he_thong)}
+            Ngày đến: {formatDateVN(ngayDen)}
           </span>
         </div>
 
@@ -389,13 +386,28 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
 
             <div className="form-group">
               <label className="form-label">
-                <span>Người ký (theo bản gốc)</span>
+                <span>Ngày đến <span className="req">*</span></span>
+                <span className="form-hint">Mặc định hôm nay, có thể sửa nếu nhập bù</span>
+              </label>
+              <input
+                type="date"
+                className="input tabular"
+                value={ngayDen}
+                max={config.ngay_he_thong}
+                onChange={(e) => setNgayDen(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">
+                <span>Đơn vị hoặc người nhận</span>
               </label>
               <input
                 className="input"
-                value={nguoiKy}
-                onChange={(e) => setNguoiKy(e.target.value)}
-                placeholder="Ví dụ: Trần Quốc Hùng"
+                value={noiNhan}
+                onChange={(e) => setNoiNhan(e.target.value)}
+                placeholder="Nhập đơn vị hoặc người nhận (không bắt buộc)..."
               />
             </div>
 
@@ -411,17 +423,6 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 onChange={(e) => setTrichYeu(e.target.value)}
                 placeholder="Nhập trích yếu nội dung văn bản đến..."
                 required
-              />
-            </div>
-
-            <div className="form-group full">
-              <label className="form-label">
-                <span>Bộ phận / Người nhận xử lý (hệ thống tự gửi thông báo) <span className="req">*</span></span>
-              </label>
-              <RecipientInput
-                value={noiNhan}
-                onChange={setNoiNhan}
-                placeholder="Chọn bộ phận xử lý hoặc nhập tên cán bộ..."
               />
             </div>
 
@@ -518,7 +519,7 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 <th>Ngày VB gốc</th>
                 <th>Nơi gửi</th>
                 <th>Trích yếu nội dung</th>
-                <th>Bộ phận xử lý</th>
+                <th>Đơn vị / Người nhận</th>
                 <th style={{ textAlign: 'right' }}>Thao tác</th>
               </tr>
             </thead>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { DANH_BA_NGUOI_KY } from '../data/mockData';
 import { useApp } from '../store/AppContext';
 import type { ActiveTab, VanBan } from '../types';
@@ -27,6 +27,7 @@ import {
 } from './Icons';
 import { FilePicker } from './FilePicker';
 import { downloadStored } from '../utils/download';
+import { isSunday, listSundaysInRange } from '../utils/chotNgay';
 import { StatusBadge } from './StatusBadge';
 
 interface Props {
@@ -45,7 +46,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     currentUser,
     canViewBook,
     canViewDoc,
-    canEditDoc,
     canUseBlankNumbers,
     canManageBlanks,
     canAddDocType,
@@ -59,7 +59,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     issueSubNumber,
     addManualBlanks,
     updateBlankDate,
-    updateDocument,
     uploadAttachments,
     saveDocType,
     addToast,
@@ -73,19 +72,13 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [noiNhan, setNoiNhan] = useState('');
   const [ghiChu, setGhiChu] = useState('');
   const [laMat, setLaMat] = useState(false);
-  const [choice, setChoice] = useState<string>('AUTO'); // AUTO | NUM:<so> | SUB | <so_trong_id>
+  const [choice, setChoice] = useState<string>('AUTO'); // AUTO | <so_trong_id>
   const [kyOverride, setKyOverride] = useState<string | null>(null);
   const [lyDo, setLyDo] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [issuedDoc, setIssuedDoc] = useState<VanBan | null>(null);
   const [copied, setCopied] = useState(false);
-
-  // Dãy số liên tục 01..1000+ bên trái & tìm kiếm / bộ lọc
-  const [maxListByBook, setMaxListByBook] = useState<Record<string, number>>({});
-  const [numFilter, setNumFilter] = useState<'ALL' | 'SELECTABLE'>('ALL');
-  const [numSearch, setNumSearch] = useState('');
-  const activeNumBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Modal thêm số trống thủ công tại danh sách số
   const [showManualModal, setShowManualModal] = useState(false);
@@ -124,53 +117,31 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     activeTypes.find((l) => l.id === (loaiIdOverride || selectedBook?.loai_id)) ||
     activeTypes[0];
 
-  const projected = selectedBook ? getProjectedNumber(selectedBook.id) : null;
+  const projected = selectedBook ? getProjectedNumber(selectedBook.id, ngayVb) : null;
   const isPast = ngayVb < config.ngay_he_thong;
   const freeBlanks = selectedBook ? getFreeBlanksForDate(selectedBook.id, ngayVb) : [];
   const lastOfDay = selectedBook ? getSubBase(selectedBook.id, ngayVb) : null;
   const canSub = isPast && canManageBlanks() && freeBlanks.length === 0 && lastOfDay !== null;
 
-  // Toàn bộ số đã cấp và số trống trong sổ đang chọn (để dựng dãy liên tục 01..1000+)
-  const { issuedSoSet, blankBySo, allBookFreeBlanks } = useMemo(() => {
-    const issued = new Set<number>();
-    const blankMap = new Map<number, (typeof soTrongs)[number]>();
-    const freeList: (typeof soTrongs)[number][] = [];
-    if (selectedBook) {
-      vanBans.forEach((v) => {
-        if (v.so_vb_id === selectedBook.id && !v.hau_to && v.so > 0) issued.add(v.so);
-      });
-      soTrongs.forEach((st) => {
-        if (st.so_vb_id === selectedBook.id && st.trang_thai === 'TRONG') {
-          blankMap.set(st.so, st);
-          freeList.push(st);
-        }
-      });
-    }
-    return { issuedSoSet: issued, blankBySo: blankMap, allBookFreeBlanks: freeList };
-  }, [selectedBook, vanBans, soTrongs]);
-
-  const maxNumber = selectedBook
-    ? Math.max(1000, selectedBook.so_hien_tai + 50, maxListByBook[selectedBook.id] || 1000)
-    : 1000;
-
-  // Xác định chế độ và số đang chọn
+  // Tự động lấy số nhỏ nhất còn trống trong ngày (hoặc số trống đã chọn từ bảng bên dưới)
   const resolved = (() => {
-    if (!selectedBook) return { mode: 'NONE' as const, so: null as number | null, blank: undefined as (typeof soTrongs)[number] | undefined };
-    if (choice === 'SUB' && canSub && lastOfDay !== null) {
-      return { mode: 'SUB' as const, so: lastOfDay, blank: undefined };
+    if (!selectedBook) {
+      return { mode: 'NONE' as const, so: null as number | null, blank: undefined as (typeof soTrongs)[number] | undefined };
     }
-    if (choice.startsWith('NUM:')) {
-      const n = Number(choice.slice(4));
-      if (Number.isInteger(n) && n > selectedBook.so_hien_tai && !issuedSoSet.has(n)) {
-        return { mode: 'NEW' as const, so: n, blank: undefined };
+    if (choice !== 'AUTO') {
+      const pickedB = freeBlanks.find((b) => b.id === choice);
+      if (pickedB) {
+        return { mode: 'BLANK' as const, so: pickedB.so, blank: pickedB };
       }
     }
-    const pickedB = allBookFreeBlanks.find((b) => b.id === choice);
-    if (pickedB) {
-      return { mode: 'BLANK' as const, so: pickedB.so, blank: pickedB };
+    if (freeBlanks.length > 0) {
+      return { mode: 'BLANK' as const, so: freeBlanks[0].so, blank: freeBlanks[0] };
     }
-    if (projected !== null) {
+    if (!isPast && projected !== null) {
       return { mode: 'NEW' as const, so: projected, blank: undefined };
+    }
+    if (canSub && lastOfDay !== null) {
+      return { mode: 'SUB' as const, so: lastOfDay, blank: undefined };
     }
     return { mode: 'NONE' as const, so: null, blank: undefined };
   })();
@@ -181,91 +152,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const subSuffix =
     selectedBook && lastOfDay !== null ? getNextSubSuffix(selectedBook.id, lastOfDay) : '';
   const pickedHauTo = pickedMode === 'SUB' ? subSuffix : '';
-
-  const skippedCount =
-    selectedBook && pickedMode === 'NEW' && pickedSo !== null
-      ? Math.max(0, pickedSo - (selectedBook.so_hien_tai + 1))
-      : 0;
-
-  // Khoảng ngày hợp lệ cho số đang chọn
-  const selectedBounds = useMemo(() => {
-    if (!selectedBook || pickedSo === null) return { minDate: null as string | null, maxDate: null as string | null };
-    if (pickedMode === 'BLANK' && pickedBlank) {
-      return getAdjacentDateBounds(selectedBook.id, pickedBlank.so, '', pickedBlank.id);
-    }
-    if (pickedMode === 'NEW') {
-      return getAdjacentDateBounds(selectedBook.id, pickedSo, '');
-    }
-    return { minDate: `${selectedBook.nam}-01-01`, maxDate: `${selectedBook.nam}-12-31` };
-  }, [selectedBook, pickedMode, pickedSo, pickedBlank, getAdjacentDateBounds]);
-
-  // Danh sách ngày tháng bên phải để chủ động chọn ngày lấy số
-  const dateOptions = useMemo(() => {
-    const year = selectedBook?.nam ?? Number(config.ngay_he_thong.slice(0, 4));
-    const counts = new Map<string, { docs: number; blanks: number }>();
-    const set = new Set<string>();
-    const addDate = (d: string) => {
-      if (d && d.startsWith(`${year}-`)) set.add(d);
-    };
-    addDate(config.ngay_he_thong);
-    addDate(ngayVb);
-    // Thêm 30 ngày gần nhất quanh ngày hệ thống trong cùng năm của sổ
-    const baseTime = new Date(`${config.ngay_he_thong}T00:00:00Z`).getTime();
-    if (!Number.isNaN(baseTime)) {
-      for (let offset = -25; offset <= 10; offset++) {
-        const dt = new Date(baseTime + offset * 86400000);
-        const iso = dt.toISOString().slice(0, 10);
-        addDate(iso);
-      }
-    }
-    if (selectedBook) {
-      vanBans.forEach((v) => {
-        if (v.so_vb_id === selectedBook.id) {
-          addDate(v.ngay_vb);
-          const cur = counts.get(v.ngay_vb) || { docs: 0, blanks: 0 };
-          cur.docs += 1;
-          counts.set(v.ngay_vb, cur);
-        }
-      });
-      soTrongs.forEach((st) => {
-        if (st.so_vb_id === selectedBook.id && st.trang_thai === 'TRONG') {
-          addDate(st.ngay_giu);
-          const cur = counts.get(st.ngay_giu) || { docs: 0, blanks: 0 };
-          cur.blanks += 1;
-          counts.set(st.ngay_giu, cur);
-        }
-      });
-    }
-    return [...set]
-      .sort((a, b) => b.localeCompare(a))
-      .map((date) => ({ date, ...(counts.get(date) || { docs: 0, blanks: 0 }) }));
-  }, [selectedBook, config.ngay_he_thong, ngayVb, vanBans, soTrongs]);
-
-  // Danh sách số liên tục 01..maxNumber (đã lọc theo bộ lọc & tìm kiếm)
-  const visibleNumbers = useMemo(() => {
-    if (!selectedBook) return [];
-    const q = numSearch.trim();
-    const list: { n: number; status: 'ISSUED' | 'USED' | 'BLANK' | 'AVAILABLE'; blank?: (typeof soTrongs)[number] }[] = [];
-    for (let n = 1; n <= maxNumber; n++) {
-      const blank = blankBySo.get(n);
-      const status: 'ISSUED' | 'USED' | 'BLANK' | 'AVAILABLE' = issuedSoSet.has(n)
-        ? 'ISSUED'
-        : blank
-          ? 'BLANK'
-          : n <= selectedBook.so_hien_tai
-            ? 'USED'
-            : 'AVAILABLE';
-      if (numFilter === 'SELECTABLE' && (status === 'ISSUED' || status === 'USED')) continue;
-      if (q && !padNumber(n).includes(q) && !String(n).includes(q)) continue;
-      list.push({ n, status, blank });
-    }
-    return list;
-  }, [selectedBook, maxNumber, blankBySo, issuedSoSet, numFilter, numSearch]);
-
-  // Tự cuộn danh sách số bên trái tới số đang chọn khi đổi sổ hoặc bộ lọc
-  useEffect(() => {
-    activeNumBtnRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
-  }, [selectedBook?.id, numFilter]);
 
   const autoKyHieu =
     selectedBook && pickedSo !== null
@@ -284,16 +170,19 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       ? `${padNumber(pickedSo, pickedHauTo)}/${selectedBook.nam}`
       : '—';
 
-  // Bảng danh sách dạng Excel của sổ đang chọn (gộp cả văn bản đã cấp + số trống)
+  // Bảng danh sách dạng Excel của sổ đang chọn (gộp cả văn bản đã cấp + số trống + ngày Chủ nhật)
   type ExcelRow =
     | { kind: 'DOC'; so: number; hauTo: string; date: string; doc: VanBan }
-    | { kind: 'BLANK'; so: number; date: string; blankId: string; lyDo?: string; nguon?: string };
+    | { kind: 'BLANK'; so: number; date: string; blankId: string; lyDo?: string; nguon?: string }
+    | { kind: 'SUNDAY'; date: string };
 
   const excelRows = ((): ExcelRow[] => {
     if (!selectedBook) return [];
     const nq = removeDiacritics(listSearch.trim());
-    const docs: ExcelRow[] = vanBans
-      .filter((v) => v.so_vb_id === selectedBook.id && canViewDoc(v))
+    const bookDocs = vanBans.filter((v) => v.so_vb_id === selectedBook.id && canViewDoc(v));
+    const bookBlanks = soTrongs.filter((st) => st.so_vb_id === selectedBook.id && st.trang_thai === 'TRONG');
+
+    const docs: ExcelRow[] = bookDocs
       .filter((v) => {
         if (exportFromDate && v.ngay_vb < exportFromDate) return false;
         if (exportToDate && v.ngay_vb > exportToDate) return false;
@@ -315,8 +204,7 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       })
       .map((doc) => ({ kind: 'DOC', so: doc.so, hauTo: doc.hau_to, date: doc.ngay_vb, doc }));
 
-    const blanks: ExcelRow[] = soTrongs
-      .filter((st) => st.so_vb_id === selectedBook.id && st.trang_thai === 'TRONG')
+    const blanks: ExcelRow[] = bookBlanks
       .filter((st) => {
         if (exportFromDate && st.ngay_giu < exportFromDate) return false;
         if (exportToDate && st.ngay_giu > exportToDate) return false;
@@ -337,9 +225,34 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
         nguon: st.nguon,
       }));
 
-    return [...docs, ...blanks].sort((a, b) => {
+    // Riêng ngày Chủ nhật chỉ hiển thị 1 dòng ngày nghỉ, không tự động cách số trống
+    const allDates = [
+      ...bookDocs.map((v) => v.ngay_vb),
+      ...bookBlanks.map((st) => st.ngay_giu),
+    ].filter(Boolean);
+    const activeDateSet = new Set(allDates);
+    const sundays: ExcelRow[] = [];
+    if (allDates.length > 0) {
+      const sortedDates = [...allDates].sort();
+      const minD = sortedDates[0];
+      const maxD = sortedDates[sortedDates.length - 1];
+      for (const d of listSundaysInRange(minD, maxD)) {
+        if (activeDateSet.has(d)) continue;
+        if (exportFromDate && d < exportFromDate) continue;
+        if (exportToDate && d > exportToDate) continue;
+        if (nq) {
+          const hay = removeDiacritics([formatDateVN(d), 'chu nhat', 'ngay nghi'].join(' '));
+          if (!hay.includes(nq)) continue;
+        }
+        sundays.push({ kind: 'SUNDAY', date: d });
+      }
+    }
+
+    return [...docs, ...blanks, ...sundays].sort((a, b) => {
       if (b.date !== a.date) return b.date.localeCompare(a.date);
-      if (b.so !== a.so) return b.so - a.so;
+      const sa = a.kind === 'SUNDAY' ? 0 : a.so;
+      const sb = b.kind === 'SUNDAY' ? 0 : b.so;
+      if (sb !== sa) return sb - sa;
       const ha = a.kind === 'DOC' ? a.hauTo : '';
       const hb = b.kind === 'DOC' ? b.hauTo : '';
       return hb.localeCompare(ha);
@@ -410,12 +323,7 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       return;
     }
     setIssuedDoc(res.doc);
-    addToast(
-      skippedCount > 0
-        ? `Đã cấp số ${res.doc.ky_hieu} và tự động đưa ${skippedCount} số nhỏ hơn vào danh sách số trống.`
-        : `Đã cấp số ${res.doc.ky_hieu}`,
-      'success'
-    );
+    addToast(`Đã cấp số ${res.doc.ky_hieu}`, 'success');
     if (files.length > 0) {
       const up = await uploadAttachments(res.doc, files);
       if (!up.ok) addToast(`Đã cấp số nhưng chưa lưu được bản scan: ${up.error}`, 'error');
@@ -459,14 +367,33 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       'Trạng thái',
       'Tên file scan',
     ];
-    // Xuất đầy đủ cả số đã cấp lẫn số trống, xếp theo thứ tự số từ nhỏ đến lớn
+    // Xuất đầy đủ cả số đã cấp lẫn số trống (và dòng Chủ nhật), xếp theo ngày & số từ nhỏ đến lớn
     const allRows = [...excelRows].sort((a, b) => {
-      if (a.so !== b.so) return a.so - b.so;
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      const sa = a.kind === 'SUNDAY' ? 0 : a.so;
+      const sb = b.kind === 'SUNDAY' ? 0 : b.so;
+      if (sa !== sb) return sa - sb;
       const ha = a.kind === 'DOC' ? a.hauTo : '';
       const hb = b.kind === 'DOC' ? b.hauTo : '';
       return ha.localeCompare(hb);
     });
     const data = allRows.map((row, idx) => {
+      if (row.kind === 'SUNDAY') {
+        return [
+          idx + 1,
+          '—',
+          'Chủ nhật',
+          formatDateVN(row.date),
+          '',
+          'Ngày nghỉ (Chủ nhật) — không tự động cách số trống',
+          '',
+          '',
+          '',
+          '',
+          'Nghỉ',
+          '',
+        ];
+      }
       if (row.kind === 'BLANK') {
         return [
           idx + 1,
@@ -619,253 +546,51 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
         </div>
 
         <form onSubmit={handleSubmit} className="card-body">
-          {/* Chọn số chủ động: Bên trái dãy số liên tục 01..1000+, bên phải danh sách ngày tháng */}
+          {/* Tự động lấy số nhỏ nhất trong ngày */}
           <div className="projected-box" style={{ marginBottom: 20, display: 'block' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#1e40af' }}>
-                Sổ: <strong>{selectedBook?.ten}</strong> · Số đã chọn:{' '}
-                <strong className="tabular" style={{ fontSize: 14, color: '#1d4ed8' }}>{soHienThi}</strong> · Ngày VB:{' '}
-                <strong className="tabular">{formatDateVN(ngayVb)}</strong>
-              </div>
-              {skippedCount > 0 && selectedBook && pickedSo !== null && (
-                <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
-                  Tự động đưa {skippedCount} số ({padNumber(selectedBook.so_hien_tai + 1)} → {padNumber(pickedSo - 1)}) vào số trống bên dưới
-                </span>
-              )}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) minmax(240px, 1fr)', gap: 14, alignItems: 'start' }}>
-              {/* BÊN TRÁI: Dãy số liên tục 01/nam – 1000/nam (có thể thêm số khi đến 1000) */}
-              <div style={{ background: '#ffffff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: '#1e3a8a', textTransform: 'uppercase' }}>
-                    Dãy số ({padNumber(1)}/{selectedBook?.nam} – {padNumber(maxNumber)}/{selectedBook?.nam})
-                  </span>
-                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${numFilter === 'ALL' ? 'btn-primary' : 'btn-ghost'}`}
-                      style={{ padding: '2px 8px', fontSize: 11.5, height: 26 }}
-                      onClick={() => setNumFilter('ALL')}
-                    >
-                      Tất cả
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${numFilter === 'SELECTABLE' ? 'btn-primary' : 'btn-ghost'}`}
-                      style={{ padding: '2px 8px', fontSize: 11.5, height: 26 }}
-                      onClick={() => setNumFilter('SELECTABLE')}
-                    >
-                      Chưa dùng &amp; Trống
-                    </button>
-                    <input
-                      className="input tabular"
-                      style={{ width: 92, height: 26, fontSize: 11.5, padding: '0 7px' }}
-                      placeholder="Tìm số..."
-                      value={numSearch}
-                      onChange={(e) => setNumSearch(e.target.value)}
-                    />
-                  </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#1e40af', marginBottom: 2 }}>
+                  {pickedMode === 'SUB'
+                    ? `Chèn số phụ cho ngày ${formatDateVN(ngayVb)}`
+                    : choice !== 'AUTO' && pickedMode === 'BLANK'
+                      ? `Số trống đang chọn · Ngày ${formatDateVN(ngayVb)}`
+                      : `Tự động lấy số nhỏ nhất ngày ${formatDateVN(ngayVb)}`}
                 </div>
-
-                <div
-                  style={{
-                    maxHeight: 230,
-                    overflowY: 'auto',
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))',
-                    gap: 6,
-                    paddingRight: 2,
-                  }}
-                >
-                  {visibleNumbers.map(({ n, status, blank }) => {
-                    const isSelected =
-                      (pickedMode === 'NEW' && pickedSo === n) ||
-                      (pickedMode === 'BLANK' && pickedBlank?.id === blank?.id);
-                    const disabled = status === 'ISSUED' || status === 'USED';
-                    const isNext = projected === n;
-                    return (
-                      <button
-                        key={n}
-                        ref={isSelected ? activeNumBtnRef : undefined}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => {
-                          setKyOverride(null);
-                          if (status === 'BLANK' && blank) {
-                            setChoice(blank.id);
-                            setNgayVb(blank.ngay_giu);
-                          } else {
-                            setChoice(`NUM:${n}`);
-                            const b = selectedBook ? getAdjacentDateBounds(selectedBook.id, n, '') : { minDate: null, maxDate: null };
-                            if (b.minDate && ngayVb < b.minDate) setNgayVb(b.minDate);
-                            else if (b.maxDate && ngayVb > b.maxDate) setNgayVb(b.maxDate);
-                          }
-                        }}
-                        title={
-                          status === 'BLANK' && blank
-                            ? `Số trống (ngày ${formatDateVN(blank.ngay_giu)})`
-                            : status === 'ISSUED' || status === 'USED'
-                              ? 'Số đã cấp / đã qua'
-                              : isNext
-                                ? 'Số kế tiếp'
-                                : 'Chọn số này (các số nhỏ hơn chưa dùng sẽ tự đưa vào số trống)'
-                        }
-                        style={{
-                          padding: '6px 4px',
-                          borderRadius: 7,
-                          fontSize: 12,
-                          fontWeight: isSelected ? 700 : 600,
-                          textAlign: 'center',
-                          cursor: disabled ? 'not-allowed' : 'pointer',
-                          border: isSelected
-                            ? '2px solid #1d4ed8'
-                            : status === 'BLANK'
-                              ? '1px dashed #3b82f6'
-                              : '1px solid #cbd5e1',
-                          background: isSelected
-                            ? '#2563eb'
-                            : disabled
-                              ? '#f1f5f9'
-                              : status === 'BLANK'
-                                ? '#eff6ff'
-                                : '#ffffff',
-                          color: isSelected
-                            ? '#ffffff'
-                            : disabled
-                              ? '#94a3b8'
-                              : status === 'BLANK'
-                                ? '#1d4ed8'
-                                : '#0f172a',
-                          lineHeight: 1.25,
-                        }}
-                        className="tabular"
-                      >
-                        <div>{padNumber(n)}/{selectedBook?.nam}</div>
-                        <div style={{ fontSize: 10, fontWeight: 500, opacity: isSelected ? 0.92 : 0.78 }}>
-                          {status === 'BLANK'
-                            ? 'trống'
-                            : status === 'ISSUED' || status === 'USED'
-                              ? 'đã cấp'
-                              : isNext
-                                ? 'kế tiếp'
-                                : 'chưa lấy'}
-                        </div>
-                      </button>
-                    );
-                  })}
-                  {visibleNumbers.length === 0 && (
-                    <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 16, fontSize: 12.5, color: 'var(--text-muted)' }}>
-                      Không tìm thấy số phù hợp.
-                    </div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                  <strong className="tabular" style={{ fontSize: 22, color: '#1d4ed8' }}>{soHienThi}</strong>
+                  {kyHieuValue && (
+                    <span className="tabular" style={{ fontSize: 13.5, fontWeight: 600, color: '#334155' }}>
+                      {kyHieuValue}
+                    </span>
                   )}
                 </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    Còn <strong>{allBookFreeBlanks.length}</strong> số trống · Số kế tiếp: <strong>{projected !== null ? `${padNumber(projected)}/${selectedBook?.nam}` : '—'}</strong>
-                  </span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {canSub && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ padding: '2px 8px', fontSize: 11.5, height: 26, background: pickedMode === 'SUB' ? '#fef3c7' : undefined }}
-                        onClick={() => { setChoice('SUB'); setKyOverride(null); }}
-                      >
-                        Chèn số phụ ({padNumber(lastOfDay!, subSuffix)})
-                      </button>
-                    )}
-                    {selectedBook && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ padding: '2px 8px', fontSize: 11.5, height: 26 }}
-                        onClick={() =>
-                          setMaxListByBook((prev) => ({
-                            ...prev,
-                            [selectedBook.id]: maxNumber + 500,
-                          }))
-                        }
-                      >
-                        <IconPlus size={12} /> Thêm 500 số (đến {maxNumber + 500})
-                      </button>
-                    )}
-                  </div>
-                </div>
               </div>
 
-              {/* BÊN PHẢI: Danh sách ngày tháng để chủ động chọn ngày lấy số */}
-              <div style={{ background: '#ffffff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 10 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#1e3a8a', textTransform: 'uppercase', marginBottom: 6 }}>
-                  Danh sách ngày tháng lấy số
-                </div>
-                <input
-                  type="date"
-                  className="input tabular"
-                  style={{ height: 32, fontSize: 12.5, marginBottom: 6 }}
-                  value={ngayVb}
-                  min={selectedBounds.minDate || undefined}
-                  max={selectedBounds.maxDate || undefined}
-                  onChange={(e) => {
-                    setNgayVb(e.target.value);
-                    setKyOverride(null);
-                  }}
-                />
-                {selectedBounds.minDate && selectedBounds.maxDate && (
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
-                    Ngày hợp lệ cho số {soHienThi}: {formatDateVN(selectedBounds.minDate)} → {formatDateVN(selectedBounds.maxDate)}
-                  </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {pickedMode === 'BLANK' && (
+                  <span className="badge badge-blue">Còn {freeBlanks.length} số trống trong ngày</span>
                 )}
-                <div style={{ maxHeight: 192, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, paddingRight: 2 }}>
-                  {dateOptions.map(({ date, docs, blanks }) => {
-                    const isSelectedDate = date === ngayVb;
-                    const isToday = date === config.ngay_he_thong;
-                    const inBounds =
-                      (!selectedBounds.minDate || date >= selectedBounds.minDate) &&
-                      (!selectedBounds.maxDate || date <= selectedBounds.maxDate);
-                    return (
-                      <button
-                        key={date}
-                        type="button"
-                        disabled={!inBounds}
-                        onClick={() => {
-                          setNgayVb(date);
-                          setKyOverride(null);
-                        }}
-                        title={!inBounds ? 'Ngoài khoảng ngày liền kề của số đang chọn' : `Chọn ngày ${formatDateVN(date)}`}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '6px 9px',
-                          borderRadius: 7,
-                          fontSize: 12.5,
-                          cursor: inBounds ? 'pointer' : 'not-allowed',
-                          border: isSelectedDate ? '1.5px solid #1d4ed8' : '1px solid #e2e8f0',
-                          background: isSelectedDate ? '#2563eb' : inBounds ? '#f8fafc' : '#f1f5f9',
-                          color: isSelectedDate ? '#ffffff' : inBounds ? '#0f172a' : '#94a3b8',
-                          fontWeight: isSelectedDate ? 700 : 500,
-                        }}
-                        className="tabular"
-                      >
-                        <span>
-                          {formatDateVN(date)}
-                          {isToday && (
-                            <span style={{ marginLeft: 6, fontSize: 10.5, opacity: isSelectedDate ? 0.9 : 0.75 }}>
-                              (Hôm nay)
-                            </span>
-                          )}
-                        </span>
-                        <span style={{ fontSize: 11, opacity: isSelectedDate ? 0.9 : 0.7 }}>
-                          {docs > 0 || blanks > 0
-                            ? `${docs > 0 ? `${docs} VB` : ''}${docs > 0 && blanks > 0 ? ' · ' : ''}${blanks > 0 ? `${blanks} trống` : ''}`
-                            : '—'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {pickedMode === 'NEW' && (
+                  <span className="badge badge-slate">
+                    {isSunday(ngayVb)
+                      ? 'Chủ nhật — không tự cách số trống'
+                      : `Số kế tiếp · tự cách ${selectedBook?.so_luong_so_trong ?? 3} số trống`}
+                  </span>
+                )}
+                {choice !== 'AUTO' && pickedMode === 'BLANK' && freeBlanks[0] && freeBlanks[0].id !== pickedBlank?.id && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: 12 }}
+                    onClick={() => {
+                      setChoice('AUTO');
+                      setKyOverride(null);
+                    }}
+                  >
+                    Về số nhỏ nhất ({padNumber(freeBlanks[0].so)}/{selectedBook?.nam})
+                  </button>
+                )}
               </div>
             </div>
 
@@ -873,7 +598,9 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
               <div className="alert alert-warning" style={{ marginTop: 10 }}>
                 <IconAlert size={18} />
                 <div>
-                  Chưa có sổ văn bản đi nào đang dùng cho năm {ngayVb.slice(0, 4) || '…'}.
+                  {!selectedBook
+                    ? `Chưa có sổ văn bản đi nào đang dùng cho năm ${ngayVb.slice(0, 4) || '…'}.`
+                    : 'Ngày này đã hết số trống. Vui lòng chọn ngày khác hoặc liên hệ Văn thư để chèn số phụ.'}
                 </div>
               </div>
             )}
@@ -982,9 +709,11 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 type="date"
                 className="input tabular"
                 value={ngayVb}
-                min={selectedBounds.minDate || undefined}
-                max={selectedBounds.maxDate || undefined}
-                onChange={(e) => { setNgayVb(e.target.value); setKyOverride(null); }}
+                onChange={(e) => {
+                  setNgayVb(e.target.value);
+                  setChoice('AUTO');
+                  setKyOverride(null);
+                }}
                 required
               />
             </div>
@@ -1180,6 +909,26 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 </tr>
               )}
               {excelRows.map((row) => {
+                if (row.kind === 'SUNDAY') {
+                  return (
+                    <tr key={`sun:${row.date}`} style={{ background: '#fefce8' }}>
+                      <td className="tabular" style={{ color: 'var(--text-muted)' }}>—</td>
+                      <td>
+                        <span className="badge badge-slate">Chủ nhật</span>
+                      </td>
+                      <td className="tabular" style={{ color: 'var(--text-muted)' }}>
+                        {formatDateVN(row.date)}
+                      </td>
+                      <td style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        Ngày nghỉ (Chủ nhật) — không tự động cách số trống
+                      </td>
+                      <td>—</td>
+                      <td><span className="badge badge-slate">Nghỉ</span></td>
+                      <td>—</td>
+                      <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>—</td>
+                    </tr>
+                  );
+                }
                 if (row.kind === 'BLANK') {
                   const rowKey = `blank:${row.blankId}`;
                   const canEditRowDate = canManageBlanks() || canUseBlankNumbers();
@@ -1280,12 +1029,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 }
                 const { doc } = row;
                 const file = latestFile(doc.id);
-                const rowKey = `doc:${doc.id}`;
-                const canEditRowDate = canEditDoc(doc);
-                const bounds = selectedBook
-                  ? getAdjacentDateBounds(selectedBook.id, doc.so, doc.hau_to, doc.id)
-                  : { minDate: null, maxDate: null };
-                const isEditingThis = editingDateKey === rowKey;
                 return (
                   <tr key={doc.id}>
                     <td className="tabular">
@@ -1293,64 +1036,15 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                     </td>
                     <td className="tabular">{doc.ky_hieu}</td>
                     <td className="tabular">
-                      {isEditingThis ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <input
-                              type="date"
-                              className="input tabular"
-                              style={{ width: 132, height: 28, fontSize: 12, padding: '0 6px' }}
-                              value={editingDateValue}
-                              min={bounds.minDate || undefined}
-                              max={bounds.maxDate || undefined}
-                              onChange={(e) => setEditingDateValue(e.target.value)}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              style={{ padding: '3px 6px' }}
-                              title="Lưu ngày"
-                              onClick={() => {
-                                const r = updateDocument(doc.id, { ngay_vb: editingDateValue });
-                                if (!r.ok) addToast(r.error || 'Không thể sửa ngày.', 'error');
-                                else setEditingDateKey(null);
-                              }}
-                            >
-                              <IconCheck size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              style={{ padding: '3px 6px' }}
-                              title="Hủy"
-                              onClick={() => setEditingDateKey(null)}
-                            >
-                              <IconX size={12} />
-                            </button>
-                          </div>
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            Cho phép: {bounds.minDate ? formatDateVN(bounds.minDate) : '…'} → {bounds.maxDate ? formatDateVN(bounds.maxDate) : '…'}
-                          </span>
-                        </div>
-                      ) : (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          {formatDateVN(doc.ngay_vb)}
-                          {canEditRowDate && (
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ padding: 2 }}
-                              title={`Sửa ngày (trong khoảng ${bounds.minDate ? formatDateVN(bounds.minDate) : '…'} → ${bounds.maxDate ? formatDateVN(bounds.maxDate) : '…'})`}
-                              onClick={() => {
-                                setEditingDateKey(rowKey);
-                                setEditingDateValue(doc.ngay_vb);
-                              }}
-                            >
-                              <IconEdit size={12} />
-                            </button>
-                          )}
+                      <span
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        title="Số đã cấp — ngày đã khóa, không thể chỉnh sửa"
+                      >
+                        {formatDateVN(doc.ngay_vb)}
+                        <span style={{ color: 'var(--text-muted)', display: 'inline-flex' }}>
+                          <IconLock size={12} />
                         </span>
-                      )}
+                      </span>
                     </td>
                     <td style={{ maxWidth: 300 }}>
                       <span className="badge badge-slate" style={{ marginRight: 6 }}>{doc.loai_vb_ten}</span>

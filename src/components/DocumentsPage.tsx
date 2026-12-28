@@ -38,6 +38,7 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
     vanBans,
     soVbs,
     loaiVbs,
+    danhMucTuTao,
     users,
     currentUser,
     attachments,
@@ -45,6 +46,7 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
     canViewDoc,
     canExport,
     createInternalDoc,
+    addDanhMuc,
     addToast,
   } = useApp();
 
@@ -61,6 +63,8 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
   // Modal lưu văn bản nội bộ mới
   const [showAddModal, setShowAddModal] = useState(false);
   const [nbDanhMuc, setNbDanhMuc] = useState('Quy trình');
+  const [addingDanhMuc, setAddingDanhMuc] = useState(false);
+  const [newDanhMucName, setNewDanhMucName] = useState('');
   const [nbLoai, setNbLoai] = useState('Quy trình');
   const [nbSo, setNbSo] = useState('');
   const [nbKyHieu, setNbKyHieu] = useState('');
@@ -91,10 +95,10 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
     v.thu_muc_luu || `${v.ngay_vb.slice(0, 4)}/${toPascal(getDocCategory(v))}/${toPascal(v.loai_vb_ten)}`;
 
   const visibleDocs = vanBans.filter(canViewDoc);
-  const danhMucs = [...new Set([...DANH_MUC_VAN_BAN, ...visibleDocs.map(getDocCategory)])];
+  const danhMucs = [...new Set([...DANH_MUC_VAN_BAN, ...danhMucTuTao, ...visibleDocs.map(getDocCategory)])];
   const demDanhMuc = (cat: string) => visibleDocs.filter((v) => getDocCategory(v) === cat).length;
   // Văn bản đi/đến phải lấy số ở sổ, không lưu thẳng vào kho nội bộ
-  const danhMucNoiBo = DANH_MUC_VAN_BAN.filter(
+  const danhMucNoiBo = [...new Set([...DANH_MUC_VAN_BAN, ...danhMucTuTao])].filter(
     (c) => c !== 'Văn bản đi' && c !== 'Văn bản đến' && (c !== 'Hội đồng quản trị' || currentUser?.vai_tro !== 'NHAN_VIEN')
   );
   const loaiTen = [...new Set(['Công văn', ...loaiVbs.filter((l) => l.ky_hieu !== 'ĐẾN').map((l) => tenLoai(l.ten))])];
@@ -428,10 +432,71 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
                 {nbError && <div className="alert alert-danger" style={{ marginBottom: 12 }}>{nbError}</div>}
                 <div className="form-grid">
                   <div className="form-group">
-                    <label className="form-label">Danh mục / Mục hồ sơ <span className="req">*</span></label>
+                    <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Danh mục / Mục hồ sơ <span className="req">*</span></span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '1px 6px', fontSize: 11.5 }}
+                        onClick={() => {
+                          setAddingDanhMuc((v) => !v);
+                          setNewDanhMucName('');
+                        }}
+                      >
+                        <IconPlus size={12} /> Thêm danh mục
+                      </button>
+                    </label>
                     <select className="select" value={nbDanhMuc} onChange={(e) => setNbDanhMuc(e.target.value)}>
                       {danhMucNoiBo.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
+                    {addingDanhMuc && (
+                      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                        <input
+                          className="input"
+                          style={{ height: 32, fontSize: 12.5 }}
+                          value={newDanhMucName}
+                          onChange={(e) => setNewDanhMucName(e.target.value)}
+                          placeholder="Nhập tên danh mục / mục hồ sơ mới..."
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const r = addDanhMuc(newDanhMucName);
+                              if (!r.ok) addToast(r.error || 'Không thể thêm danh mục.', 'error');
+                              else if (r.ten) {
+                                setNbDanhMuc(r.ten);
+                                setNewDanhMucName('');
+                                setAddingDanhMuc(false);
+                              }
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            const r = addDanhMuc(newDanhMucName);
+                            if (!r.ok) addToast(r.error || 'Không thể thêm danh mục.', 'error');
+                            else if (r.ten) {
+                              setNbDanhMuc(r.ten);
+                              setNewDanhMucName('');
+                              setAddingDanhMuc(false);
+                            }
+                          }}
+                        >
+                          Lưu
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setAddingDanhMuc(false);
+                            setNewDanhMucName('');
+                          }}
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="form-group">
                     <label className="form-label">Loại văn bản <span className="req">*</span></label>

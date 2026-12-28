@@ -5,6 +5,49 @@ import { formatDateVN } from './vietnamese';
 export const homNayThuc = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
+export const isSunday = (iso: string): boolean => {
+  if (!iso) return false;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.getUTCDay() === 0;
+};
+
+export const addDaysISO = (iso: string, delta: number): string => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Liệt kê các ngày không phải Chủ nhật nằm giữa `fromExclusive` và `toExclusive` trong cùng năm `nam`. */
+export const listSkippedNonSundayDays = (fromExclusive: string, toExclusive: string, nam: number): string[] => {
+  if (!fromExclusive || !toExclusive || fromExclusive >= toExclusive) return [];
+  const days: string[] = [];
+  let cur = addDaysISO(fromExclusive, 1);
+  let guard = 0;
+  while (cur < toExclusive && guard < 400) {
+    if (Number(cur.slice(0, 4)) === nam && !isSunday(cur)) {
+      days.push(cur);
+    }
+    cur = addDaysISO(cur, 1);
+    guard++;
+  }
+  return days;
+};
+
+/** Liệt kê tất cả các ngày Chủ nhật trong đoạn [fromInclusive, toInclusive]. */
+export const listSundaysInRange = (fromInclusive: string, toInclusive: string): string[] => {
+  if (!fromInclusive || !toInclusive || fromInclusive > toInclusive) return [];
+  const days: string[] = [];
+  let cur = fromInclusive;
+  let guard = 0;
+  while (cur <= toInclusive && guard < 400) {
+    if (isSunday(cur)) days.push(cur);
+    cur = addDaysISO(cur, 1);
+    guard++;
+  }
+  return days;
+};
+
 interface DuLieuTheoNgay {
   config: CauHinhHeThong;
   users: NguoiDung[];
@@ -49,12 +92,55 @@ export function chotTheoNgay<T extends DuLieuTheoNgay>(state: T): T {
   const blanks: SoTrong[] = [];
   const daChot = soVbs.map((s) => {
     const ngay = s.ngay_cap_gan_nhat;
-    if (s.huong !== 'DI' || s.trang_thai !== 'DANG_DUNG' || !ngay || ngay >= homNay || s.ngay_da_chot === ngay) return s;
-    for (let i = 1; i <= s.so_luong_so_trong; i++) {
-      const so = s.so_hien_tai + i;
-      blanks.push({ id: `st_${s.id}_${so}`, so_vb_id: s.id, so, ngay_giu: ngay, trang_thai: 'TRONG', van_ban_id: null, nguon: 'MAC_DINH' });
+    if (s.huong !== 'DI' || s.trang_thai !== 'DANG_DUNG' || !ngay || ngay >= homNay) return s;
+    const soTrongCount = s.so_luong_so_trong;
+    const existingDates = new Set(
+      soTrongs.filter((st) => st.so_vb_id === s.id).map((st) => st.ngay_giu)
+    );
+    let cursor = s.so_hien_tai;
+    const startChot = s.ngay_da_chot && s.ngay_da_chot > ngay ? s.ngay_da_chot : ngay;
+
+    // 1. Chốt ngày lấy số gần nhất nếu chưa chốt (trừ Chủ nhật)
+    if (soTrongCount > 0 && !isSunday(ngay) && !existingDates.has(ngay) && (!s.ngay_da_chot || s.ngay_da_chot < ngay)) {
+      for (let i = 1; i <= soTrongCount; i++) {
+        cursor += 1;
+        blanks.push({
+          id: `st_${s.id}_${cursor}`,
+          so_vb_id: s.id,
+          so: cursor,
+          ngay_giu: ngay,
+          trang_thai: 'TRONG',
+          van_ban_id: null,
+          nguon: 'MAC_DINH',
+        });
+      }
+      existingDates.add(ngay);
     }
-    return { ...s, so_hien_tai: s.so_hien_tai + s.so_luong_so_trong, ngay_da_chot: ngay };
+
+    // 2. Các ngày trước hôm nay không lấy số cũng tự cách số trống (trừ Chủ nhật)
+    const skipped = listSkippedNonSundayDays(startChot, homNay, s.nam);
+    for (const d of skipped) {
+      if (soTrongCount > 0 && !existingDates.has(d)) {
+        for (let i = 1; i <= soTrongCount; i++) {
+          cursor += 1;
+          blanks.push({
+            id: `st_${s.id}_${cursor}`,
+            so_vb_id: s.id,
+            so: cursor,
+            ngay_giu: d,
+            trang_thai: 'TRONG',
+            van_ban_id: null,
+            nguon: 'MAC_DINH',
+          });
+        }
+        existingDates.add(d);
+      }
+    }
+
+    const yesterday = addDaysISO(homNay, -1);
+    const nextChot = yesterday > startChot ? yesterday : startChot;
+    if (cursor === s.so_hien_tai && nextChot === s.ngay_da_chot) return s;
+    return { ...s, so_hien_tai: cursor, ngay_da_chot: nextChot };
   });
   if (daChot.some((s, i) => s !== soVbs[i])) soVbs = daChot;
   if (blanks.length > 0) soTrongs = [...soTrongs, ...blanks];
