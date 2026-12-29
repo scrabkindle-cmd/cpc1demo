@@ -97,7 +97,7 @@ export const Layout: React.FC<LayoutProps> = ({
             Trang chủ
           </button>
 
-          <div className="nav-section-label">Mô-đun Văn thư</div>
+          <div className="nav-section-label">Quản lý văn bản</div>
 
           {(currentUser.vai_tro === 'NHAN_VIEN' || currentUser.vai_tro === 'VAN_THU') && (
             <button

@@ -40,7 +40,7 @@ export const LoginScreen: React.FC = () => {
               Cấp số tự động, lưu bản scan & tra cứu tức thì
             </h1>
             <p style={{ color: '#cbd5e1', fontSize: 13.5, margin: '0 0 28px' }}>
-              Quy trình chuẩn mô-đun Văn thư nội bộ: tự động chừa số trống theo ngày, chống trùng số,
+              Quy trình chuẩn quản lý văn bản nội bộ: tự động chừa số trống theo ngày, chống trùng số,
               phân quyền bảo mật sổ HĐQT và xuất báo cáo Excel chỉ trong một cú nhấp chuột.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>

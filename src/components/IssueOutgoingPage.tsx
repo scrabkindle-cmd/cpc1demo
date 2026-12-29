@@ -162,13 +162,13 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const autoKyHieu =
     selectedBook && pickedSo !== null
       ? formatKyHieu(
-          selectedBook.mau_ky_hieu,
-          pickedSo,
-          pickedHauTo,
-          selectedLoai?.ky_hieu || 'VB',
-          config.ma_cong_ty,
-          selectedBook.nam
-        )
+        selectedBook.mau_ky_hieu,
+        pickedSo,
+        pickedHauTo,
+        selectedLoai?.ky_hieu || 'VB',
+        config.ma_cong_ty,
+        selectedBook.nam
+      )
       : '';
   const kyHieuValue = kyOverride ?? autoKyHieu;
   const soHienThi =
@@ -271,7 +271,7 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       .sort((a, b) => b.phien_ban - a.phien_ban)[0];
 
   const handleCopy = (text: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
+    navigator.clipboard?.writeText(text).catch(() => { });
     setCopied(true);
     addToast(`Đã sao chép: ${text}`, 'success');
     setTimeout(() => setCopied(false), 2000);
@@ -701,14 +701,14 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
 
             <div className="form-group">
               <label className="form-label">
-                <span>Số VB [Số/Năm] (tự điền)</span>
+                <span>Số VB [Số/Năm]</span>
               </label>
               <input className="input tabular" style={{ fontWeight: 700, color: '#1e3a8a' }} value={soHienThi} disabled />
             </div>
 
             <div className="form-group">
               <label className="form-label">
-                <span>Ký hiệu VB (tự động, có thể sửa tay)</span>
+                <span>Ký hiệu VB</span>
               </label>
               <input
                 className="input tabular"

@@ -43,8 +43,8 @@ import { blankCountForSkippedDay, chotTheoNgay, homNayThuc, isSunday, listSkippe
 import { checkFile, clearFiles, isPdfA, saveFile } from '../utils/files';
 import { chuyenTiepChoNhan, khopSoLuong, nguoiDangGiu, phieuDangMo, soLuongText } from '../utils/hoSo';
 
-// v5: chuẩn hóa lại toàn bộ dãy số mẫu liên tục (có đủ 1 số cho Chủ nhật, 3 số cho ngày thường, HĐQT 1 số)
-const STORAGE_KEY = 'cpc1hn_vanthu_state_v5';
+// v6: gộp Thông báo vào sổ Công văn đi (5 số trống/ngày), bỏ sổ Thông báo riêng
+const STORAGE_KEY = 'cpc1hn_vanthu_state_v6';
 const MAX_MANUAL_BLANKS = 50;
 
 interface AppState {
@@ -226,6 +226,7 @@ interface AppContextValue extends AppState {
   markAllNotificationsRead: () => void;
   // Admin operations
   saveBook: (book: Partial<SoVanBan> & { ten: string; nam: number; huong: 'DI' | 'DEN' }) => void;
+  deleteBook: (bookId: string) => { ok: boolean; error?: string };
   toggleBookStatus: (bookId: string, status: SoVanBan['trang_thai']) => void;
   setBookStartNumber: (bookId: string, startNum: number) => void;
   createNewYearBooks: (year: number) => number;
@@ -1733,7 +1734,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addToast(`Đã cập nhật sổ "${bookInput.ten}".`, 'success');
     } else {
       const defaultBlanks =
-        bookInput.huong === 'DEN' ? 0 : bookInput.loai_id === 'loai_hdqt' ? 1 : 3;
+        bookInput.huong === 'DEN'
+          ? 0
+          : bookInput.loai_id === 'loai_hdqt'
+            ? 1
+            : bookInput.loai_id === 'loai_cv'
+              ? 5
+              : 3;
       const created: SoVanBan = {
         id: generateId('so'),
         ten: bookInput.ten,
@@ -1772,6 +1779,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       addToast(`Đã tạo sổ "${created.ten}" (bắt đầu từ số 01).`, 'success');
     }
+  };
+
+  const deleteBook = (bookId: string) => {
+    if (!currentUser || !canManageBooks()) {
+      return { ok: false, error: 'Bạn không có quyền xóa sổ văn bản.' };
+    }
+    const book = state.soVbs.find((s) => s.id === bookId);
+    if (!book) return { ok: false, error: 'Không tìm thấy sổ văn bản.' };
+    const hasNumbers =
+      book.so_hien_tai > 0 ||
+      state.vanBans.some((v) => v.so_vb_id === bookId) ||
+      state.soTrongs.some((st) => st.so_vb_id === bookId);
+    if (hasNumbers) {
+      return { ok: false, error: `Sổ "${book.ten}" đã phát sinh số, không thể xóa.` };
+    }
+    setState((prev) => ({
+      ...prev,
+      soVbs: prev.soVbs.filter((s) => s.id !== bookId),
+      logs: [
+        {
+          id: generateId('log'),
+          nguoi_dung_id: currentUser.id,
+          nguoi_dung_ten: currentUser.ho_ten,
+          hanh_dong: 'XOA_SO',
+          doi_tuong_loai: 'SO_VAN_BAN',
+          doi_tuong_id: book.id,
+          mo_ta: `Xóa sổ văn bản chưa sử dụng "${book.ten}"`,
+          du_lieu_cu: book as unknown as Record<string, unknown>,
+          du_lieu_moi: null,
+          thoi_gian: nowIso(),
+        },
+        ...prev.logs,
+      ],
+    }));
+    addToast(`Đã xóa sổ "${book.ten}".`, 'success');
+    return { ok: true };
   };
 
   const toggleBookStatus = (bookId: string, status: SoVanBan['trang_thai']) => {
@@ -2106,6 +2149,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markNotificationRead,
         markAllNotificationsRead,
         saveBook,
+        deleteBook,
         toggleBookStatus,
         setBookStartNumber,
         createNewYearBooks,

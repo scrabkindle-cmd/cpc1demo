@@ -94,7 +94,6 @@ export function soNamMoiConThieu(soVbs: SoVanBan[], nam: number): SoVanBan[] {
  */
 export function chotTheoNgay<T extends DuLieuTheoNgay>(state: T): T {
   const homNay = state.config.ngay_he_thong;
-  const nam = Number(homNay.slice(0, 4));
   let { soVbs, soTrongs, notifications } = state;
 
   const blanks: SoTrong[] = [];
@@ -153,9 +152,6 @@ export function chotTheoNgay<T extends DuLieuTheoNgay>(state: T): T {
   });
   if (daChot.some((s, i) => s !== soVbs[i])) soVbs = daChot;
   if (blanks.length > 0) soTrongs = [...soTrongs, ...blanks];
-
-  const soMoi = soNamMoiConThieu(soVbs, nam);
-  if (soMoi.length > 0) soVbs = [...soVbs, ...soMoi];
 
   const nhac: ThongBao[] = [];
   for (const p of state.phieuMuonTras) {

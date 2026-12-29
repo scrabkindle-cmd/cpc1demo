@@ -7,18 +7,20 @@ import type { SoVanBan } from '../types';
 export const BooksPage: React.FC = () => {
   const {
     soVbs,
+    vanBans,
+    soTrongs,
     loaiVbs,
     config,
     saveBook,
+    deleteBook,
     toggleBookStatus,
     setBookStartNumber,
-    createNewYearBooks,
+    addToast,
   } = useApp();
 
   const currentYear = Number(config.ngay_he_thong.slice(0, 4));
   const [edit, setEdit] = useState<Partial<SoVanBan> | null>(null);
   const [startMap, setStartMap] = useState<Record<string, string>>({});
-  const [year, setYear] = useState(String(currentYear + 1));
 
   // Ưu tiên hiển thị các sổ của năm mới lên đầu
   const sortedBooks = useMemo(
@@ -32,14 +34,14 @@ export const BooksPage: React.FC = () => {
   );
 
   const openNewBookModal = () => {
-    const nam = Number(year) || currentYear + 1;
+    const nam = currentYear + 1;
     const defaultLoai = loaiVbs.find((l) => l.id === 'loai_cv') || loaiVbs[0];
     setEdit({
       ten: '',
       nam,
       huong: 'DI',
       mau_ky_hieu: '{so}/{nam}/{ky_hieu}-{ma_cong_ty}',
-      so_luong_so_trong: 3,
+      so_luong_so_trong: defaultLoai?.id === 'loai_cv' ? 5 : 3,
       loai_id: defaultLoai?.id ?? null,
       ngay_bat_dau: `${nam}-01-01`,
       ngay_ket_thuc: `${nam}-12-31`,
@@ -71,23 +73,6 @@ export const BooksPage: React.FC = () => {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            className="input tabular"
-            style={{ width: 88 }}
-            type="number"
-            min={2020}
-            max={2099}
-            value={year}
-            onChange={(e) => setYear(e.target.value)}
-            title="Năm khởi tạo sổ mới"
-          />
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => createNewYearBooks(Number(year))}
-          >
-            Tạo sổ năm mới ({year})
-          </button>
           <button type="button" className="btn btn-primary" onClick={openNewBookModal}>
             <IconPlus size={14} /> Thêm sổ mới
           </button>
@@ -114,6 +99,10 @@ export const BooksPage: React.FC = () => {
             {sortedBooks.map((s) => {
               const startDate = s.ngay_bat_dau || `${s.nam}-01-01`;
               const endDate = s.ngay_ket_thuc || `${s.nam}-12-31`;
+              const canDelete =
+                s.so_hien_tai === 0 &&
+                !vanBans.some((v) => v.so_vb_id === s.id) &&
+                !soTrongs.some((st) => st.so_vb_id === s.id);
               return (
                 <tr key={s.id}>
                   <td>
@@ -183,6 +172,21 @@ export const BooksPage: React.FC = () => {
                         Dùng lại
                       </button>
                     ) : null}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: '#dc2626' }}
+                        title="Xóa sổ chưa phát sinh số"
+                        onClick={() => {
+                          if (!window.confirm(`Xóa sổ "${s.ten}"?`)) return;
+                          const r = deleteBook(s.id);
+                          if (!r.ok) addToast(r.error || 'Không thể xóa sổ.', 'error');
+                        }}
+                      >
+                        Xóa
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
@@ -227,7 +231,14 @@ export const BooksPage: React.FC = () => {
                       setEdit({
                         ...edit,
                         huong,
-                        so_luong_so_trong: huong === 'DEN' ? 0 : edit.loai_id === 'loai_hdqt' ? 1 : 3,
+                        so_luong_so_trong:
+                          huong === 'DEN'
+                            ? 0
+                            : edit.loai_id === 'loai_hdqt'
+                              ? 1
+                              : edit.loai_id === 'loai_cv'
+                                ? 5
+                                : 3,
                         mau_ky_hieu: huong === 'DEN' ? 'Số đến: {so}' : '{so}/{nam}/{ky_hieu}-{ma_cong_ty}',
                       });
                     }}
@@ -265,7 +276,7 @@ export const BooksPage: React.FC = () => {
                         ...edit,
                         loai_id: loaiId,
                         ...(edit.huong === 'DI' && !edit.id
-                          ? { so_luong_so_trong: loaiId === 'loai_hdqt' ? 1 : 3 }
+                          ? { so_luong_so_trong: loaiId === 'loai_hdqt' ? 1 : loaiId === 'loai_cv' ? 5 : 3 }
                           : {}),
                       });
                     }}
@@ -287,7 +298,7 @@ export const BooksPage: React.FC = () => {
                     value={edit.so_luong_so_trong ?? 0}
                     onChange={(e) => setEdit({ ...edit, so_luong_so_trong: Number(e.target.value) })}
                   />
-                  <div className="form-hint">CV/QĐ/TB: 3 số · Cổ đông-HĐQT: 1 số</div>
+                  <div className="form-hint">Công văn đi: 5 số · Quyết định: 3 số · Cổ đông-HĐQT: 1 số</div>
                 </div>
               </div>
               <div className="form-group">
