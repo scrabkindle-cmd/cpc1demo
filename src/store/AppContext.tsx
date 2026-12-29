@@ -42,8 +42,8 @@ import { blankCountForSkippedDay, chotTheoNgay, homNayThuc, isSunday, listSkippe
 import { checkFile, clearFiles, isPdfA, saveFile } from '../utils/files';
 import { chuyenTiepChoNhan, khopSoLuong, nguoiDangGiu, phieuDangMo, soLuongText } from '../utils/hoSo';
 
-// v4: đổi cấu trúc hồ sơ gốc và cách chốt số trống (dữ liệu thử ở v3 không dùng lại)
-const STORAGE_KEY = 'cpc1hn_vanthu_state_v4';
+// v5: chuẩn hóa lại toàn bộ dãy số mẫu liên tục (có đủ 1 số cho Chủ nhật, 3 số cho ngày thường, HĐQT 1 số)
+const STORAGE_KEY = 'cpc1hn_vanthu_state_v5';
 const MAX_MANUAL_BLANKS = 50;
 
 interface AppState {

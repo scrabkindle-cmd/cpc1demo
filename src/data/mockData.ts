@@ -173,7 +173,7 @@ export const INITIAL_SO_VB: SoVanBan[] = [
     huong: 'DI',
     loai_id: 'loai_cv',
     mau_ky_hieu: '{so}/{nam}/{ky_hieu}-{ma_cong_ty}',
-    so_hien_tai: 127,
+    so_hien_tai: 147,
     so_luong_so_trong: 3,
     ngay_bat_dau: '2026-01-01',
     ngay_ket_thuc: '2026-12-31',
@@ -253,9 +253,9 @@ export const INITIAL_SO_VB: SoVanBan[] = [
   },
 ];
 
-// Mỗi ngày có lấy số được cách 3 số trống ngay sau số cuối của ngày đó
-const soTrongNgay = (ngay: string, tuSo: number): SoTrong[] =>
-  [0, 1, 2].map((i) => ({
+// Mỗi ngày thường cách 3 số trống; riêng Chủ nhật chỉ giữ 1 số để vẫn có số lấy
+const soTrongNgay = (ngay: string, tuSo: number, soLuong = 3): SoTrong[] =>
+  Array.from({ length: soLuong }, (_, i) => ({
     id: `st_so_cv_di_2026_${tuSo + i}`,
     so_vb_id: 'so_cv_di_2026',
     so: tuSo + i,
@@ -266,21 +266,29 @@ const soTrongNgay = (ngay: string, tuSo: number): SoTrong[] =>
   }));
 
 export const INITIAL_SO_TRONG: SoTrong[] = [
-  ...soTrongNgay('2026-12-11', 109),
-  ...soTrongNgay('2026-12-14', 113),
-  ...soTrongNgay('2026-12-15', 119),
-  ...soTrongNgay('2026-12-22', 124).map((st): SoTrong =>
-    st.so === 124 ? { ...st, trang_thai: 'DA_DUNG', van_ban_id: 'vb_18' } : st
-  ),
+  ...soTrongNgay('2026-12-11', 109, 3), // Thứ 6: 108 (VB) + 109..111
+  ...soTrongNgay('2026-12-12', 112, 3), // Thứ 7: 112..114
+  ...soTrongNgay('2026-12-13', 115, 1), // Chủ nhật: 115 (1 số)
+  ...soTrongNgay('2026-12-14', 117, 3), // Thứ 2: 116 (VB) + 117..119
+  ...soTrongNgay('2026-12-15', 123, 3), // Thứ 3: 120..122 (VB) + 123..125
+  ...soTrongNgay('2026-12-16', 126, 3), // Thứ 4: 126..128
+  ...soTrongNgay('2026-12-17', 129, 3), // Thứ 5: 129..131
+  ...soTrongNgay('2026-12-18', 132, 3), // Thứ 6: 132..134
+  ...soTrongNgay('2026-12-19', 135, 3), // Thứ 7: 135..137
+  ...soTrongNgay('2026-12-20', 138, 1), // Chủ nhật: 138 (1 số)
+  ...soTrongNgay('2026-12-21', 139, 3), // Thứ 2: 139..141
+  ...soTrongNgay('2026-12-22', 144, 3).map((st): SoTrong =>
+    st.so === 144 ? { ...st, trang_thai: 'DA_DUNG', van_ban_id: 'vb_18' } : st
+  ), // Thứ 3: 142, 143, 144 (VB) + 145..146
 ];
 
 export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_1',
     so_vb_id: 'so_cv_di_2026',
-    so: 127,
+    so: 147,
     hau_to: '',
-    ky_hieu: '127/2026/CV-CPC1HN',
+    ky_hieu: '147/2026/CV-CPC1HN',
     loai_vb_ten: 'Công văn đi',
     ngay_vb: '2026-12-23',
     ngay_den: null,
@@ -300,9 +308,9 @@ export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_2',
     so_vb_id: 'so_cv_di_2026',
-    so: 118,
+    so: 122,
     hau_to: '',
-    ky_hieu: '118/2026/CV-CPC1HN',
+    ky_hieu: '122/2026/CV-CPC1HN',
     loai_vb_ten: 'Công văn đi',
     ngay_vb: '2026-12-15',
     ngay_den: null,
@@ -410,9 +418,9 @@ export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_7',
     so_vb_id: 'so_cv_di_2026',
-    so: 112,
+    so: 116,
     hau_to: '',
-    ky_hieu: '112/2026/TTr-CPC1HN',
+    ky_hieu: '116/2026/TTr-CPC1HN',
     loai_vb_ten: 'Tờ trình',
     ngay_vb: '2026-12-14',
     ngay_den: null,
@@ -432,9 +440,9 @@ export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_8',
     so_vb_id: 'so_cv_di_2026',
-    so: 116,
+    so: 120,
     hau_to: '',
-    ky_hieu: '116/2026/GM-CPC1HN',
+    ky_hieu: '120/2026/GM-CPC1HN',
     loai_vb_ten: 'Giấy mời',
     ngay_vb: '2026-12-15',
     ngay_den: null,
@@ -454,9 +462,9 @@ export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_9',
     so_vb_id: 'so_cv_di_2026',
-    so: 117,
+    so: 121,
     hau_to: '',
-    ky_hieu: '117/2026/BC-CPC1HN',
+    ky_hieu: '121/2026/BC-CPC1HN',
     loai_vb_ten: 'Báo cáo',
     ngay_vb: '2026-12-15',
     ngay_den: null,
@@ -476,9 +484,9 @@ export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_16',
     so_vb_id: 'so_cv_di_2026',
-    so: 122,
+    so: 142,
     hau_to: '',
-    ky_hieu: '122/2026/CV-CPC1HN',
+    ky_hieu: '142/2026/CV-CPC1HN',
     loai_vb_ten: 'Công văn đi',
     ngay_vb: '2026-12-22',
     ngay_den: null,
@@ -498,9 +506,9 @@ export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_17',
     so_vb_id: 'so_cv_di_2026',
-    so: 123,
+    so: 143,
     hau_to: '',
-    ky_hieu: '123/2026/CV-CPC1HN',
+    ky_hieu: '143/2026/CV-CPC1HN',
     loai_vb_ten: 'Công văn đi',
     ngay_vb: '2026-12-22',
     ngay_den: null,
@@ -520,9 +528,9 @@ export const INITIAL_VAN_BAN: VanBan[] = [
   {
     id: 'vb_18',
     so_vb_id: 'so_cv_di_2026',
-    so: 124,
+    so: 144,
     hau_to: '',
-    ky_hieu: '124/2026/CV-CPC1HN',
+    ky_hieu: '144/2026/CV-CPC1HN',
     loai_vb_ten: 'Công văn đi',
     ngay_vb: '2026-12-22',
     ngay_den: null,
@@ -687,7 +695,7 @@ export const INITIAL_ATTACHMENTS: TepDinhKem[] = [
   {
     id: 'att_1',
     van_ban_id: 'vb_2',
-    ten_file: '2026.12.15_118-2026-CV-CPC1HN_DangKyGiaHanSoLuuHanhThuocNhoMat.pdf',
+    ten_file: '2026.12.15_122-2026-CV-CPC1HN_DangKyGiaHanSoLuuHanhThuocNhoMat.pdf',
     ten_goc: 'CV_118_gia_han_thuoc_nho_mat.pdf',
     loai_mime: 'application/pdf',
     kich_thuoc: 482300,
@@ -696,7 +704,7 @@ export const INITIAL_ATTACHMENTS: TepDinhKem[] = [
     nguoi_tai_ten: 'Lê Minh Anh',
     ngay_tai: '2026-12-15T16:10:00+07:00',
     noi_dung_xem_truoc:
-      'CÔNG TY CỔ PHẦN DƯỢC PHẨM CPC1 HÀ NỘI\nSố: 118/2026/CV-CPC1HN — Hà Nội, ngày 15 tháng 12 năm 2026\n\nKính gửi: Cục Quản lý Dược - Bộ Y tế\n\nV/v đăng ký gia hạn số lưu hành thuốc nhỏ mắt Natri Clorid 0,9% năm 2027.\n\n[Bản scan đã ký tên và đóng dấu đỏ của Phó Tổng Giám đốc Lê Minh Tuấn]',
+      'CÔNG TY CỔ PHẦN DƯỢC PHẨM CPC1 HÀ NỘI\nSố: 122/2026/CV-CPC1HN — Hà Nội, ngày 15 tháng 12 năm 2026\n\nKính gửi: Cục Quản lý Dược - Bộ Y tế\n\nV/v đăng ký gia hạn số lưu hành thuốc nhỏ mắt Natri Clorid 0,9% năm 2027.\n\n[Bản scan đã ký tên và đóng dấu đỏ của Phó Tổng Giám đốc Lê Minh Tuấn]',
   },
   {
     id: 'att_2',
@@ -798,7 +806,7 @@ export const INITIAL_ATTACHMENTS: TepDinhKem[] = [
   {
     id: 'att_9',
     van_ban_id: 'vb_9',
-    ten_file: '2026.12.15_117-2026-BC-CPC1HN_BaoCaoTinhHinhKiemNghiem.pdf',
+    ten_file: '2026.12.15_121-2026-BC-CPC1HN_BaoCaoTinhHinhKiemNghiem.pdf',
     ten_goc: 'BC_117_kiem_nghiem.pdf',
     loai_mime: 'application/pdf',
     kich_thuoc: 512000,
@@ -806,7 +814,7 @@ export const INITIAL_ATTACHMENTS: TepDinhKem[] = [
     nguoi_tai: 'u_vanthu',
     nguoi_tai_ten: 'Thúy Hường',
     ngay_tai: '2026-12-15T16:00:00+07:00',
-    noi_dung_xem_truoc: 'BÁO CÁO Số 117/2026/BC-CPC1HN',
+    noi_dung_xem_truoc: 'BÁO CÁO Số 121/2026/BC-CPC1HN',
   },
   {
     id: 'att_10',
@@ -844,9 +852,9 @@ export const INITIAL_LOGS: NhatKy[] = [
     hanh_dong: 'CAP_SO_DI',
     doi_tuong_loai: 'VAN_BAN',
     doi_tuong_id: 'vb_1',
-    mo_ta: 'Cấp số văn bản đi 127/2026/CV-CPC1HN',
+    mo_ta: 'Cấp số văn bản đi 147/2026/CV-CPC1HN',
     du_lieu_cu: null,
-    du_lieu_moi: { so: 127, ky_hieu: '127/2026/CV-CPC1HN', trang_thai: 'DA_CAP_SO' },
+    du_lieu_moi: { so: 147, ky_hieu: '147/2026/CV-CPC1HN', trang_thai: 'DA_CAP_SO' },
     thoi_gian: '2026-12-23T09:15:00+07:00',
   },
   {
@@ -868,7 +876,7 @@ export const INITIAL_LOGS: NhatKy[] = [
     hanh_dong: 'HUY_SO',
     doi_tuong_loai: 'VAN_BAN',
     doi_tuong_id: 'vb_8',
-    mo_ta: 'Hủy số văn bản 116/2026/GM-CPC1HN',
+    mo_ta: 'Hủy số văn bản 120/2026/GM-CPC1HN',
     du_lieu_cu: { trang_thai: 'DA_CAP_SO' },
     du_lieu_moi: { trang_thai: 'DA_HUY', ly_do: 'Sai mẫu biểu ban hành, hủy để cấp lại số khác' },
     thoi_gian: '2026-12-15T11:05:00+07:00',
