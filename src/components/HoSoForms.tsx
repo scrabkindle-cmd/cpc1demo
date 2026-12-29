@@ -207,8 +207,6 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
           )}
         </div>
         <Field label="Tên hồ sơ / trích yếu" req full><textarea className="textarea" required {...bind('ten_ho_so')} /></Field>
-        <Field label="Đối tác / bên liên quan"><input className="input" {...bind('doi_tac')} /></Field>
-        <Field label="Giá trị"><input className="input" placeholder="VD: 4.500.000.000 VNĐ" {...bind('gia_tri_luu_tru')} /></Field>
         <Field label="Ngày ban hành"><input type="date" className="input" {...bind('ngay_ban_hanh')} /></Field>
         <Field label="Ngày hiệu lực"><input type="date" className="input" {...bind('ngay_hieu_luc')} /></Field>
         <Field label="Thời hạn lưu trữ"><select className="select" {...bind('thoi_han_luu_tru')}>{DANH_MUC_LUU_TRU.map((l) => <option key={l}>{l}</option>)}</select></Field>

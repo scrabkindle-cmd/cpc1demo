@@ -108,9 +108,7 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
         </div>
         <div className="card-body">
           <div className="alert alert-info" style={{ marginBottom: 14 }}>
-            Sổ <strong>{book?.ten}</strong>: mỗi ngày cách ra <strong>{book?.so_luong_so_trong}</strong> số trống ngay khi sang ngày mới · hiện còn <strong>{free.length}</strong> số trống.
-            Hết số trống của ngày thì chèn số phụ a, b, c sau số cuối của ngày đó.
-            {!canUse && !canManage && ' Bạn chỉ có quyền xem.'}
+            Sổ <strong>{book?.ten}</strong>: hiện còn <strong>{free.length}</strong> số trống.
           </div>
           {byDate.length === 0 && <div style={{ color: 'var(--text-muted)' }}>Chưa có số trống nào trong sổ này.</div>}
           {byDate.map(([date, list]) => {
