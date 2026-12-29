@@ -55,7 +55,21 @@ const soThuTuHoSo = (ma: string): number => {
   return m ? Number(m[1]) : 0;
 };
 
-export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, onOpenDoc }) => {
+/** Ngày mượn dùng để lọc/sắp xếp: ưu tiên ngày lấy thực tế, nếu chưa giao dùng ngày yêu cầu. */
+const ngayMuonPhieu = (p: PhieuMuonTra): string => p.ngay_lay || p.ngay_yeu_cau || '';
+
+/** Sắp xếp phiếu mượn theo ngày mượn gần nhất trước. */
+const sortPhieuGanNhat = (a: PhieuMuonTra, b: PhieuMuonTra): number => {
+  const da = ngayMuonPhieu(a);
+  const db = ngayMuonPhieu(b);
+  if (da !== db) return db.localeCompare(da);
+  const ta = a.thoi_gian_xac_nhan_nhan || a.thoi_gian_xac_nhan_giao || a.ngay_yeu_cau || '';
+  const tb = b.thoi_gian_xac_nhan_nhan || b.thoi_gian_xac_nhan_giao || b.ngay_yeu_cau || '';
+  if (ta !== tb) return tb.localeCompare(ta);
+  return b.id.localeCompare(a.id);
+};
+
+export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange }) => {
   const { hoSoGocs, loaiHoSoTuTao, loaiHoSoAn, phieuMuonTras, vanBans, config, currentUser, canViewHoSo, canManageHoSoGoc, addToast } = useApp();
   const dsLoaiHoSo = [...new Set([...LOAI_HO_SO_GOC.filter((c) => !loaiHoSoAn.includes(c)), ...loaiHoSoTuTao])];
   const [tab, setTab] = useState<'kho' | 'phieu'>('kho');
@@ -64,6 +78,11 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
   const [trangThai, setTrangThai] = useState<TrangThaiHoSoGoc | ''>('');
   const [ngayBanHanhTu, setNgayBanHanhTu] = useState('');
   const [ngayBanHanhDen, setNgayBanHanhDen] = useState('');
+  const [phieuQ, setPhieuQ] = useState('');
+  const [phieuNguoiMuon, setPhieuNguoiMuon] = useState('');
+  const [phieuTrangThai, setPhieuTrangThai] = useState<PhieuMuonTra['trang_thai'] | 'QUA_HAN' | ''>('');
+  const [phieuNgayMuonTu, setPhieuNgayMuonTu] = useState('');
+  const [phieuNgayMuonDen, setPhieuNgayMuonDen] = useState('');
   const [sortBy, setSortBy] = useState<'ma_ho_so' | 'ngay_ban_hanh'>('ma_ho_so');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [showExportModal, setShowExportModal] = useState(false);
@@ -138,7 +157,43 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
 
   const phieus = phieuMuonTras
     .flatMap((p) => { const hs = all.find((x) => x.hs.id === p.ho_so_id)?.hs; return hs ? [{ p, hs }] : []; })
-    .filter(({ p }) => canManageHoSoGoc() || currentUser?.vai_tro === 'LANH_DAO' || p.nguoi_muon_id === currentUser?.id || p.chuoi_chuyen_giao.some((c) => c.sang_nguoi_id === currentUser?.id));
+    .filter(({ p }) => canManageHoSoGoc() || currentUser?.vai_tro === 'LANH_DAO' || p.nguoi_muon_id === currentUser?.id || p.chuoi_chuyen_giao.some((c) => c.sang_nguoi_id === currentUser?.id))
+    .sort((a, b) => sortPhieuGanNhat(a.p, b.p));
+
+  const dsNguoiMuonPhieu = [...new Set(phieus.map(({ p }) => p.nguoi_muon).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+  const phieuWords = removeDiacritics(phieuQ).split(/\s+/).filter(Boolean);
+  const phieuRows = phieus.filter(({ p, hs }) => {
+    const quaHan = p.trang_thai === 'DANG_MUON' && p.han_tra < homNay;
+    if (phieuNguoiMuon && p.nguoi_muon !== phieuNguoiMuon) return false;
+    if (phieuTrangThai === 'QUA_HAN') {
+      if (!quaHan) return false;
+    } else if (phieuTrangThai && p.trang_thai !== phieuTrangThai) {
+      return false;
+    }
+    const ngayMuon = ngayMuonPhieu(p);
+    if (phieuNgayMuonTu && (!ngayMuon || ngayMuon < phieuNgayMuonTu)) return false;
+    if (phieuNgayMuonDen && (!ngayMuon || ngayMuon > phieuNgayMuonDen)) return false;
+    if (phieuWords.length === 0) return true;
+    const giu = p.trang_thai === 'DANG_MUON' ? nguoiDangGiu(p) : null;
+    const hay = removeDiacritics([
+      hs.ma_ho_so,
+      hs.so_ky_hieu_goc,
+      hs.ten_ho_so,
+      p.nguoi_muon,
+      p.bo_phan,
+      giu?.ten,
+      giu?.bo_phan,
+      p.muc_dich,
+      ngayMuon,
+      formatDateVN(p.ngay_lay),
+      formatDateVN(p.ngay_yeu_cau),
+      formatDateVN(p.han_tra),
+      TRANG_THAI_PHIEU[p.trang_thai].label,
+      quaHan ? `${hanTraText(soNgayConLai(p, homNay))} quá hạn` : '',
+    ].join(' '));
+    return phieuWords.every((w) => hay.includes(w));
+  });
+  const hasPhieuFilter = Boolean(phieuQ || phieuNguoiMuon || phieuTrangThai || phieuNgayMuonTu || phieuNgayMuonDen);
 
   // Máy quét mã QR/mã vạch gõ mã rồi nhấn Enter
   const quet = () => {
@@ -320,21 +375,136 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
 
       {tab === 'phieu' && (
         <div className="card">
+          <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: 1, alignItems: 'center' }}>
+              <div style={{ position: 'relative', flex: '1 1 260px' }}>
+                <span style={{ position: 'absolute', left: 10, top: 8, color: 'var(--text-muted)' }}><IconSearch size={15} /></span>
+                <input
+                  className="input"
+                  style={{ paddingLeft: 32 }}
+                  aria-label="Tìm nhanh phiếu mượn"
+                  placeholder="Tìm nhanh theo mã hồ sơ, số ký hiệu, tên hồ sơ, người mượn, ngày mượn, trạng thái..."
+                  value={phieuQ}
+                  onChange={(e) => setPhieuQ(e.target.value)}
+                />
+              </div>
+              <select
+                className="select"
+                style={{ width: 175 }}
+                aria-label="Người mượn"
+                value={phieuNguoiMuon}
+                onChange={(e) => setPhieuNguoiMuon(e.target.value)}
+              >
+                <option value="">Tất cả người mượn</option>
+                {dsNguoiMuonPhieu.map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+              <select
+                className="select"
+                style={{ width: 185 }}
+                aria-label="Trạng thái phiếu"
+                value={phieuTrangThai}
+                onChange={(e) => setPhieuTrangThai(e.target.value as PhieuMuonTra['trang_thai'] | 'QUA_HAN' | '')}
+              >
+                <option value="">Tất cả trạng thái</option>
+                <option value="QUA_HAN">
+                  Quá hạn trả ({phieus.filter(({ p }) => p.trang_thai === 'DANG_MUON' && p.han_tra < homNay).length})
+                </option>
+                {Object.entries(TRANG_THAI_PHIEU).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label} ({phieus.filter(({ p }) => p.trang_thai === k).length})
+                  </option>
+                ))}
+              </select>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Ngày mượn:</span>
+                <input
+                  type="date"
+                  className="input tabular"
+                  style={{ width: 138 }}
+                  aria-label="Ngày mượn từ"
+                  title="Ngày mượn từ"
+                  value={phieuNgayMuonTu}
+                  onChange={(e) => setPhieuNgayMuonTu(e.target.value)}
+                />
+                <span style={{ color: 'var(--text-muted)' }}>–</span>
+                <input
+                  type="date"
+                  className="input tabular"
+                  style={{ width: 138 }}
+                  aria-label="Ngày mượn đến"
+                  title="Ngày mượn đến"
+                  value={phieuNgayMuonDen}
+                  onChange={(e) => setPhieuNgayMuonDen(e.target.value)}
+                />
+                {(phieuNgayMuonTu || phieuNgayMuonDen) && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    title="Xóa lọc ngày mượn"
+                    onClick={() => { setPhieuNgayMuonTu(''); setPhieuNgayMuonDen(''); }}
+                  >
+                    <IconX size={13} />
+                  </button>
+                )}
+              </div>
+              {hasPhieuFilter && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setPhieuQ('');
+                    setPhieuNguoiMuon('');
+                    setPhieuTrangThai('');
+                    setPhieuNgayMuonTu('');
+                    setPhieuNgayMuonDen('');
+                  }}
+                >
+                  <IconX size={13} /> Xóa lọc
+                </button>
+              )}
+            </div>
+          </div>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Hồ sơ</th><th>Người mượn</th><th>Mục đích</th><th>Ngày lấy</th><th>Hạn trả</th><th>Ngày trả</th><th>Trạng thái</th></tr></thead>
+              <thead>
+                <tr>
+                  <th style={{ whiteSpace: 'nowrap' }}>Mã hồ sơ</th>
+                  <th>Số ký hiệu, tên hồ sơ</th>
+                  <th>Người mượn</th>
+                  <th>Mục đích</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Ngày lấy</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Hạn trả</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Ngày trả</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
               <tbody>
-                {phieus.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>Chưa có phiếu mượn nào.</td></tr>}
-                {phieus.map(({ p, hs }) => {
+                {phieuRows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                      {phieus.length === 0 ? 'Chưa có phiếu mượn nào.' : 'Không có phiếu mượn phù hợp.'}
+                    </td>
+                  </tr>
+                )}
+                {phieuRows.map(({ p, hs }) => {
                   const quaHan = p.trang_thai === 'DANG_MUON' && p.han_tra < homNay;
                   return (
                     <tr key={p.id} className={quaHan ? 'row-overdue' : ''} style={{ cursor: 'pointer' }} onClick={() => onTargetChange({ hoSoId: hs.id })}>
-                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}><strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong></td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
+                        <strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>
+                        {hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}
+                      </td>
+                      <td style={{ maxWidth: 320 }}>
+                        <strong>{hs.so_ky_hieu_goc}</strong>
+                        <div>{hs.ten_ho_so}</div>
+                      </td>
                       <td>{p.nguoi_muon}<div className="form-hint">{p.bo_phan}</div></td>
                       <td style={{ maxWidth: 280 }}>{p.muc_dich}</td>
-                      <td className="tabular">{formatDateVN(p.ngay_lay)}</td>
-                      <td className="tabular">{formatDateVN(p.han_tra)}</td>
-                      <td className="tabular">{formatDateVN(p.ngay_tra_thuc_te)}</td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(p.ngay_lay)}</td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(p.han_tra)}</td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(p.ngay_tra_thuc_te)}</td>
                       <td><span className={`badge ${quaHan ? 'badge-rose' : TRANG_THAI_PHIEU[p.trang_thai].badge}`}>{quaHan ? hanTraText(soNgayConLai(p, homNay)) : TRANG_THAI_PHIEU[p.trang_thai].label}</span></td>
                     </tr>
                   );
@@ -345,7 +515,7 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
         </div>
       )}
 
-      {dangXem && <HoSoDrawer key={dangXem.hs.id} {...dangXem} homNay={homNay} onClose={() => onTargetChange(null)} onAction={setAction} onOpenDoc={onOpenDoc} />}
+      {dangXem && <HoSoDrawer key={dangXem.hs.id} {...dangXem} homNay={homNay} onClose={() => onTargetChange(null)} onAction={setAction} />}
       {tuVanBan && canManageHoSoGoc() && <HoSoForm action={{ kind: 'nhap', tuVanBan }} onClose={() => onTargetChange(null)} />}
       {action && <HoSoForm action={action} onClose={() => setAction(null)} />}
       {showExportModal && (
@@ -429,15 +599,14 @@ const HoSoDrawer: React.FC<{
   homNay: string;
   onClose: () => void;
   onAction: (a: HoSoAction) => void;
-  onOpenDoc: (id: string) => void;
-}> = ({ hs, phieu, tt, homNay, onClose, onAction, onOpenDoc }) => {
+}> = ({ hs, phieu, tt, homNay, onClose, onAction }) => {
   const { currentUser, phieuMuonTras, logs, canManageHoSoGoc, xacNhanNhan, huyPhieuMuon, traLoiChuyenTiep, addToast } = useApp();
   const [tab, setTab] = useState<'info' | 'files' | 'loans' | 'history'>('info');
   const [previewId, setPreviewId] = useState<string | null>(null);
 
   const quanLy = canManageHoSoGoc();
   const me = currentUser?.id;
-  const dsPhieu = phieuMuonTras.filter((p) => p.ho_so_id === hs.id);
+  const dsPhieu = phieuMuonTras.filter((p) => p.ho_so_id === hs.id).sort(sortPhieuGanNhat);
   const history = logs.filter((l) => l.doi_tuong_id === hs.id);
   const preview = hs.ban_mems.find((b) => b.id === previewId);
   const cho = phieu && chuyenTiepChoNhan(phieu);
@@ -485,15 +654,12 @@ const HoSoDrawer: React.FC<{
                 <Row label="Vị trí lưu chuẩn">{viTriText(hs.vi_tri)}</Row>
                 <Row label="Số hiệu / ký hiệu">{hs.so_ky_hieu_goc}</Row>
                 <Row label="Loại hồ sơ">{hs.loai_ho_so}</Row>
-                <Row label="Đối tác">{hs.doi_tac}</Row>
                 <Row label="Ngày ban hành">{formatDateVN(hs.ngay_ban_hanh)}</Row>
                 <Row label="Ngày hiệu lực">{formatDateVN(hs.ngay_hieu_luc)}</Row>
-                <Row label="Giá trị">{hs.gia_tri_luu_tru}</Row>
                 <Row label="Thời hạn lưu trữ">{hs.thoi_han_luu_tru}</Row>
                 <Row label="Số lượng tài liệu">{soLuongText(hs.so_luong)}</Row>
                 <Row label="Ghi chú">{hs.ghi_chu}</Row>
                 <Row label="Người nhập kho">{hs.nguoi_tao}, {formatDateTimeVN(hs.ngay_tao)}</Row>
-                {hs.van_ban_id && <Row label="Văn bản liên quan"><button className="btn btn-secondary btn-sm" onClick={() => onOpenDoc(hs.van_ban_id!)}>Mở văn bản</button></Row>}
               </div>
             </>
           )}

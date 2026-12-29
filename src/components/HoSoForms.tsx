@@ -129,7 +129,6 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
   const loaiDropdownRef = useRef<HTMLDivElement>(null);
   const [addingLoai, setAddingLoai] = useState(false);
   const [newLoaiName, setNewLoaiName] = useState('');
-  const [mat, setMat] = useState(vb?.la_mat ?? false);
   const [soLuong, setSoLuong] = useState<SoNhap>(SO_TRONG);
   const [viTri, setViTri] = useState<ViTriLuuTru>({ co_so: 'Trụ sở chính Hà Nội', phong_khu_vuc: '', tu_so: '', ngan_ke: '', ma_hop: '' });
   const [files, setFiles] = useState<File[]>([]);
@@ -180,7 +179,7 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
       title="Nhập kho hồ sơ gốc"
       submitText="Nhập kho và cấp mã"
       onClose={onClose}
-      onSubmit={() => createHoSoGoc({ ...f, la_mat: mat, so_luong: thanhSo(soLuong), vi_tri: viTri, files, van_ban_id: vb?.id })}
+      onSubmit={() => createHoSoGoc({ ...f, la_mat: vb?.la_mat ?? false, so_luong: thanhSo(soLuong), vi_tri: viTri, files, van_ban_id: vb?.id })}
     >
       <div
         style={{
@@ -275,9 +274,22 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
                     <span style={{ flex: 1 }}>{l}</span>
                     <button
                       type="button"
-                      className="icon-btn"
                       title={`Xóa loại hồ sơ "${l}"`}
-                      style={{ padding: 2, color: '#ef4444', flexShrink: 0 }}
+                      aria-label={`Xóa loại hồ sơ ${l}`}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        padding: 2,
+                        color: '#cbd5e1',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                        transition: 'color 0.15s ease',
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.color = '#94a3b8'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.color = '#cbd5e1'; }}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirmDeleteLoai(l);
@@ -314,7 +326,6 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
         <Field label="Ngày ban hành" req><input type="date" className="input" required {...bind('ngay_ban_hanh')} /></Field>
         <Field label="Ngày hiệu lực"><input type="date" className="input" {...bind('ngay_hieu_luc')} /></Field>
         <Field label="Thời hạn lưu trữ" req><select className="select" required {...bind('thoi_han_luu_tru')}>{DANH_MUC_LUU_TRU.map((l) => <option key={l}>{l}</option>)}</select></Field>
-        <Field label="Ghi chú"><input className="input" {...bind('ghi_chu')} /></Field>
         <SoLuongInput value={soLuong} onChange={setSoLuong} required={false} />
       </div>
       <div className="section-title">Vị trí lưu trữ chuẩn</div>
@@ -324,9 +335,11 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
       {files.length > 0 && (
         <div style={{ marginTop: 12 }}><Field label="Người đối chiếu bản mềm với bản cứng"><input className="input" {...bind('nguoi_doi_chieu')} /></Field></div>
       )}
-      <label style={{ display: 'block', marginTop: 14 }}>
-        <input type="checkbox" checked={mat} onChange={(e) => setMat(e.target.checked)} /> Hồ sơ mật (nhân viên không nhìn thấy)
-      </label>
+      <div style={{ marginTop: 14 }}>
+        <Field label="Ghi chú" full>
+          <textarea className="textarea" rows={2} placeholder="Nhập ghi chú (nếu có)..." {...bind('ghi_chu')} />
+        </Field>
+      </div>
     </FormModal>
 
     {confirmDeleteLoai && (
