@@ -57,6 +57,7 @@ interface AppState {
   soTrongs: SoTrong[];
   danhMucTuTao: string[];
   loaiHoSoTuTao: string[];
+  loaiHoSoAn: string[];
   attachments: TepDinhKem[];
   hoSoGocs: HoSoGoc[];
   phieuMuonTras: PhieuMuonTra[];
@@ -205,6 +206,7 @@ interface AppContextValue extends AppState {
   createInternalDoc: (input: CreateInternalDocInput) => Promise<{ ok: boolean; doc?: VanBan; error?: string }>;
   addDanhMuc: (ten: string) => { ok: boolean; ten?: string; error?: string };
   addLoaiHoSo: (ten: string) => { ok: boolean; ten?: string; error?: string };
+  deleteLoaiHoSo: (ten: string) => { ok: boolean; error?: string };
   // Hồ sơ gốc operations
   createHoSoGoc: (input: CreateHoSoGocInput) => Promise<{ ok: boolean; hoSo?: HoSoGoc; error?: string }>;
   uploadHoSoBanMem: (hoSoId: string, file: File, meta: BanMemMeta) => Promise<KetQua>;
@@ -259,6 +261,7 @@ function getDefaultState(): AppState {
     soTrongs: INITIAL_SO_TRONG,
     danhMucTuTao: [],
     loaiHoSoTuTao: [],
+    loaiHoSoAn: [],
     attachments: INITIAL_ATTACHMENTS,
     hoSoGocs: INITIAL_HO_SO_GOC,
     phieuMuonTras: INITIAL_PHIEU_MUON_TRA,
@@ -296,6 +299,7 @@ function parseState(raw: string | null): AppState {
       hoSoGocs: normalizedHoSos,
       danhMucTuTao: Array.isArray(parsed.danhMucTuTao) ? parsed.danhMucTuTao : [],
       loaiHoSoTuTao: Array.isArray(parsed.loaiHoSoTuTao) ? parsed.loaiHoSoTuTao : [],
+      loaiHoSoAn: Array.isArray(parsed.loaiHoSoAn) ? parsed.loaiHoSoAn : [],
       config: { ...base.config, ...parsed.config },
     };
   } catch {
@@ -1111,15 +1115,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addLoaiHoSo = (ten: string) => {
     const clean = ten.trim();
     if (!clean) return { ok: false, error: 'Vui lòng nhập tên loại hồ sơ.' };
-    const all = [...LOAI_HO_SO_GOC, ...state.loaiHoSoTuTao];
-    const existed = all.find((c) => c.toLowerCase() === clean.toLowerCase());
+    const active = [
+      ...LOAI_HO_SO_GOC.filter((c) => !state.loaiHoSoAn.includes(c)),
+      ...state.loaiHoSoTuTao,
+    ];
+    const existed = active.find((c) => c.toLowerCase() === clean.toLowerCase());
     if (existed) return { ok: false, error: `Loại hồ sơ "${existed}" đã tồn tại.` };
+    const hiddenBuiltin = LOAI_HO_SO_GOC.find((c) => c.toLowerCase() === clean.toLowerCase());
     setState((prev) => ({
       ...prev,
-      loaiHoSoTuTao: [...prev.loaiHoSoTuTao, clean],
+      loaiHoSoAn: hiddenBuiltin ? prev.loaiHoSoAn.filter((c) => c !== hiddenBuiltin) : prev.loaiHoSoAn,
+      loaiHoSoTuTao: hiddenBuiltin ? prev.loaiHoSoTuTao : [...prev.loaiHoSoTuTao, clean],
     }));
-    addToast(`Đã thêm loại hồ sơ "${clean}".`, 'success');
-    return { ok: true, ten: clean };
+    const finalName = hiddenBuiltin || clean;
+    addToast(`Đã thêm loại hồ sơ "${finalName}".`, 'success');
+    return { ok: true, ten: finalName };
+  };
+
+  // Xóa Loại hồ sơ gốc khỏi danh sách chọn
+  const deleteLoaiHoSo = (ten: string) => {
+    const active = [
+      ...LOAI_HO_SO_GOC.filter((c) => !state.loaiHoSoAn.includes(c)),
+      ...state.loaiHoSoTuTao,
+    ];
+    if (active.length <= 1) {
+      return { ok: false, error: 'Cần giữ lại ít nhất 1 loại hồ sơ.' };
+    }
+    const isBuiltin = LOAI_HO_SO_GOC.includes(ten);
+    setState((prev) => ({
+      ...prev,
+      loaiHoSoTuTao: prev.loaiHoSoTuTao.filter((c) => c !== ten),
+      loaiHoSoAn: isBuiltin && !prev.loaiHoSoAn.includes(ten) ? [...prev.loaiHoSoAn, ten] : prev.loaiHoSoAn,
+    }));
+    addToast(`Đã xóa loại hồ sơ "${ten}".`, 'success');
+    return { ok: true };
   };
 
   // Lưu văn bản nội bộ (Quy trình, Quy định, Hợp đồng, HĐQT, Giấy chứng nhận...)
@@ -1216,7 +1245,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!input.so_ky_hieu_goc.trim() || !input.loai_ho_so.trim() || !input.ten_ho_so.trim()) {
       return loi('Vui lòng nhập số hiệu / ký hiệu văn bản gốc, loại hồ sơ và tên hồ sơ.');
     }
-    if (input.ngay_ban_hanh && input.ngay_hieu_luc && input.ngay_hieu_luc < input.ngay_ban_hanh) {
+    if (!input.ngay_ban_hanh) return loi('Vui lòng nhập ngày ban hành.');
+    if (!input.thoi_han_luu_tru.trim()) return loi('Vui lòng chọn thời hạn lưu trữ.');
+    if (!input.vi_tri.co_so.trim()) return loi('Vui lòng nhập cơ sở / chi nhánh lưu trữ.');
+    if (input.ngay_hieu_luc && input.ngay_hieu_luc < input.ngay_ban_hanh) {
       return loi('Ngày hiệu lực không được trước ngày ban hành.');
     }
     const loiTep = input.files.map(checkFile).find(Boolean);
@@ -2130,6 +2162,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createInternalDoc,
         addDanhMuc,
         addLoaiHoSo,
+        deleteLoaiHoSo,
         createHoSoGoc,
         uploadHoSoBanMem,
         capNhatViTri,

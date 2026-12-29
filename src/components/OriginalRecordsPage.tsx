@@ -56,8 +56,8 @@ const soThuTuHoSo = (ma: string): number => {
 };
 
 export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, onOpenDoc }) => {
-  const { hoSoGocs, loaiHoSoTuTao, phieuMuonTras, vanBans, config, currentUser, canViewHoSo, canManageHoSoGoc, addToast } = useApp();
-  const dsLoaiHoSo = [...new Set([...LOAI_HO_SO_GOC, ...loaiHoSoTuTao])];
+  const { hoSoGocs, loaiHoSoTuTao, loaiHoSoAn, phieuMuonTras, vanBans, config, currentUser, canViewHoSo, canManageHoSoGoc, addToast } = useApp();
+  const dsLoaiHoSo = [...new Set([...LOAI_HO_SO_GOC.filter((c) => !loaiHoSoAn.includes(c)), ...loaiHoSoTuTao])];
   const [tab, setTab] = useState<'kho' | 'phieu'>('kho');
   const [q, setQ] = useState('');
   const [loai, setLoai] = useState('');

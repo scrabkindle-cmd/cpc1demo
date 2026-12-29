@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DANH_MUC_LUU_TRU, LOAI_HO_SO_GOC } from '../data/mockData';
 import { useApp } from '../store/AppContext';
 import type { BanMemHoSoGoc, HoSoGoc, PhieuMuonTra, SoLuongHoSo, VanBan, ViTriLuuTru } from '../types';
 import { khopSoLuong, nguoiDangGiu, soLuongText } from '../utils/hoSo';
 import { FilePicker } from './FilePicker';
-import { IconPlus } from './Icons';
+import { IconPlus, IconX } from './Icons';
 
 export type HoSoAction =
   | { kind: 'nhap'; tuVanBan?: VanBan }
@@ -82,7 +82,7 @@ const SoLuongInput: React.FC<{ value: SoNhap; onChange: (v: SoNhap) => void; req
   </div>
 );
 
-const ViTriInput: React.FC<{ value: ViTriLuuTru; onChange: (v: ViTriLuuTru) => void; required?: boolean }> = ({ value, onChange, required = true }) => (
+const ViTriInput: React.FC<{ value: ViTriLuuTru; onChange: (v: ViTriLuuTru) => void; required?: boolean | (keyof ViTriLuuTru)[] }> = ({ value, onChange, required = true }) => (
   <>
     {([
       ['co_so', 'Cơ sở / chi nhánh', 'Trụ sở chính Hà Nội'],
@@ -90,17 +90,20 @@ const ViTriInput: React.FC<{ value: ViTriLuuTru; onChange: (v: ViTriLuuTru) => v
       ['tu_so', 'Tủ số', 'Tủ A01'],
       ['ngan_ke', 'Ngăn / kệ', 'Ngăn 2, kệ 1'],
       ['ma_hop', 'Mã hộp / file cứng', 'HOP-HD-2026-04'],
-    ] as const).map(([k, label, ph]) => (
-      <Field key={k} label={label} req={required}>
-        <input className="input" required={required} placeholder={`VD: ${ph}`} value={value[k]} onChange={(e) => onChange({ ...value, [k]: e.target.value })} />
-      </Field>
-    ))}
+    ] as const).map(([k, label, ph]) => {
+      const isReq = Array.isArray(required) ? required.includes(k) : required;
+      return (
+        <Field key={k} label={label} req={isReq}>
+          <input className="input" required={isReq} placeholder={`VD: ${ph}`} value={value[k]} onChange={(e) => onChange({ ...value, [k]: e.target.value })} />
+        </Field>
+      );
+    })}
   </>
 );
 
 const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanBan: vb, onClose }) => {
-  const { createHoSoGoc, addLoaiHoSo, addToast, currentUser, hoSoGocs, loaiHoSoTuTao } = useApp();
-  const dsLoaiHoSo = [...new Set([...LOAI_HO_SO_GOC, ...loaiHoSoTuTao])];
+  const { createHoSoGoc, addLoaiHoSo, deleteLoaiHoSo, addToast, currentUser, hoSoGocs, loaiHoSoTuTao, loaiHoSoAn } = useApp();
+  const dsLoaiHoSo = [...new Set([...LOAI_HO_SO_GOC.filter((c) => !loaiHoSoAn.includes(c)), ...loaiHoSoTuTao])];
 
   // Tính mã hồ sơ dự kiến (C001, C002, C003...)
   const maxSeq = hoSoGocs.reduce((m, h) => {
@@ -112,7 +115,7 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
   const [f, setF] = useState({
     so_ky_hieu_goc: vb?.ky_hieu ?? '',
     ten_ho_so: vb?.trich_yeu ?? '',
-    loai_ho_so: dsLoaiHoSo.find((l) => l === vb?.loai_vb_ten) ?? dsLoaiHoSo[0],
+    loai_ho_so: dsLoaiHoSo.find((l) => l === vb?.loai_vb_ten) ?? dsLoaiHoSo[0] ?? '',
     doi_tac: vb?.noi_gui ?? '',
     ngay_ban_hanh: vb?.ngay_vb ?? '',
     ngay_hieu_luc: '',
@@ -121,6 +124,9 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
     ghi_chu: '',
     nguoi_doi_chieu: currentUser?.ho_ten ?? '',
   });
+  const [loaiOpen, setLoaiOpen] = useState(false);
+  const [confirmDeleteLoai, setConfirmDeleteLoai] = useState<string | null>(null);
+  const loaiDropdownRef = useRef<HTMLDivElement>(null);
   const [addingLoai, setAddingLoai] = useState(false);
   const [newLoaiName, setNewLoaiName] = useState('');
   const [mat, setMat] = useState(vb?.la_mat ?? false);
@@ -132,6 +138,17 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value }),
   });
 
+  useEffect(() => {
+    if (!loaiOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (loaiDropdownRef.current && !loaiDropdownRef.current.contains(e.target as Node)) {
+        setLoaiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [loaiOpen]);
+
   const handleSaveNewLoai = () => {
     const r = addLoaiHoSo(newLoaiName);
     if (!r.ok) addToast(r.error || 'Không thể thêm loại hồ sơ.', 'error');
@@ -142,7 +159,23 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
     }
   };
 
+  const handleConfirmDeleteLoai = () => {
+    if (!confirmDeleteLoai) return;
+    const target = confirmDeleteLoai;
+    const r = deleteLoaiHoSo(target);
+    setConfirmDeleteLoai(null);
+    if (!r.ok) {
+      addToast(r.error || 'Không thể xóa loại hồ sơ.', 'error');
+      return;
+    }
+    if (f.loai_ho_so === target) {
+      const remaining = dsLoaiHoSo.filter((l) => l !== target);
+      setF((prev) => ({ ...prev, loai_ho_so: remaining[0] ?? '' }));
+    }
+  };
+
   return (
+    <>
     <FormModal
       title="Nhập kho hồ sơ gốc"
       submitText="Nhập kho và cấp mã"
@@ -171,21 +204,92 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
 
       <div className="form-grid">
         <Field label="Số hiệu / ký hiệu văn bản gốc" req><input className="input" required {...bind('so_ky_hieu_goc')} /></Field>
-        <div className="form-group">
+        <div className="form-group" ref={loaiDropdownRef} style={{ position: 'relative' }}>
           <div className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>Loại hồ sơ <span className="req">*</span></span>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               style={{ padding: '1px 6px', fontSize: 11.5 }}
-              onClick={() => { setAddingLoai((v) => !v); setNewLoaiName(''); }}
+              onClick={() => { setAddingLoai((v) => !v); setNewLoaiName(''); setLoaiOpen(false); }}
             >
               <IconPlus size={12} /> Thêm loại
             </button>
           </div>
-          <select className="select" required {...bind('loai_ho_so')}>
-            {dsLoaiHoSo.map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
+          <button
+            type="button"
+            className="select"
+            style={{
+              textAlign: 'left',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              cursor: 'pointer',
+              width: '100%',
+            }}
+            onClick={() => setLoaiOpen((v) => !v)}
+          >
+            <span>{f.loai_ho_so || '— Chọn loại hồ sơ —'}</span>
+          </button>
+          {loaiOpen && (
+            <div
+              style={{
+                position: 'absolute',
+                top: '100%',
+                left: 0,
+                right: 0,
+                marginTop: 4,
+                background: '#ffffff',
+                border: '1px solid var(--border)',
+                borderRadius: 8,
+                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
+                zIndex: 70,
+                maxHeight: 240,
+                overflowY: 'auto',
+                padding: 4,
+              }}
+            >
+              {dsLoaiHoSo.map((l) => {
+                const isSelected = f.loai_ho_so === l;
+                return (
+                  <div
+                    key={l}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      cursor: 'pointer',
+                      background: isSelected ? '#eff6ff' : 'transparent',
+                      color: isSelected ? '#1d4ed8' : 'var(--text-primary)',
+                      fontWeight: isSelected ? 600 : 400,
+                      fontSize: 13.5,
+                    }}
+                    onClick={() => {
+                      setF((prev) => ({ ...prev, loai_ho_so: l }));
+                      setLoaiOpen(false);
+                    }}
+                  >
+                    <span style={{ flex: 1 }}>{l}</span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={`Xóa loại hồ sơ "${l}"`}
+                      style={{ padding: 2, color: '#ef4444', flexShrink: 0 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteLoai(l);
+                      }}
+                    >
+                      <IconX size={13} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {addingLoai && (
             <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
               <input
@@ -207,14 +311,14 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
           )}
         </div>
         <Field label="Tên hồ sơ / trích yếu" req full><textarea className="textarea" required {...bind('ten_ho_so')} /></Field>
-        <Field label="Ngày ban hành"><input type="date" className="input" {...bind('ngay_ban_hanh')} /></Field>
+        <Field label="Ngày ban hành" req><input type="date" className="input" required {...bind('ngay_ban_hanh')} /></Field>
         <Field label="Ngày hiệu lực"><input type="date" className="input" {...bind('ngay_hieu_luc')} /></Field>
-        <Field label="Thời hạn lưu trữ"><select className="select" {...bind('thoi_han_luu_tru')}>{DANH_MUC_LUU_TRU.map((l) => <option key={l}>{l}</option>)}</select></Field>
+        <Field label="Thời hạn lưu trữ" req><select className="select" required {...bind('thoi_han_luu_tru')}>{DANH_MUC_LUU_TRU.map((l) => <option key={l}>{l}</option>)}</select></Field>
         <Field label="Ghi chú"><input className="input" {...bind('ghi_chu')} /></Field>
         <SoLuongInput value={soLuong} onChange={setSoLuong} required={false} />
       </div>
       <div className="section-title">Vị trí lưu trữ chuẩn</div>
-      <div className="form-grid"><ViTriInput value={viTri} onChange={setViTri} required={false} /></div>
+      <div className="form-grid"><ViTriInput value={viTri} onChange={setViTri} required={['co_so']} /></div>
       <div className="section-title">Bản mềm (bản scan từ hồ sơ gốc)</div>
       <FilePicker files={files} onChange={setFiles} title="Chọn hoặc kéo thả bản scan PDF" hint="File đầu tiên là bản scan hồ sơ gốc, các file sau là phụ lục. Nên dùng PDF/A, hệ thống tự nhận diện." />
       {files.length > 0 && (
@@ -224,6 +328,33 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
         <input type="checkbox" checked={mat} onChange={(e) => setMat(e.target.checked)} /> Hồ sơ mật (nhân viên không nhìn thấy)
       </label>
     </FormModal>
+
+    {confirmDeleteLoai && (
+      <div className="overlay" style={{ zIndex: 80 }} onClick={() => setConfirmDeleteLoai(null)}>
+        <div className="modal" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong>Xác nhận xóa</strong>
+            <button type="button" className="icon-btn" onClick={() => setConfirmDeleteLoai(null)}>
+              <IconX size={16} />
+            </button>
+          </div>
+          <div className="modal-body">
+            <p style={{ margin: 0, fontSize: 14 }}>
+              Bạn có chắc chắn muốn xóa loại hồ sơ <strong>"{confirmDeleteLoai}"</strong> khỏi danh sách không?
+            </p>
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmDeleteLoai(null)}>
+              Hủy
+            </button>
+            <button type="button" className="btn btn-danger" onClick={handleConfirmDeleteLoai}>
+              Xác nhận xóa
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 };
 
