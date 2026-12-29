@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { ROLE_LABELS } from './StatusBadge';
 import { formatDateTimeVN } from '../utils/vietnamese';
-import type { NguoiDung, SoVanBan } from '../types';
+import { BooksPage } from './BooksPage';
+import type { NguoiDung } from '../types';
 
 type AdminTab = 'books' | 'types' | 'users' | 'config' | 'logs' | 'import';
 
@@ -19,97 +20,12 @@ export const AdminPage: React.FC = () => {
           <button key={k} className={`tab-btn ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
-      {tab === 'books' && <BooksTab />}
+      {tab === 'books' && <BooksPage />}
       {tab === 'types' && <TypesTab />}
       {tab === 'users' && <UsersTab />}
       {tab === 'config' && <ConfigTab />}
       {tab === 'import' && <ImportTab />}
       {tab === 'logs' && <LogsTab />}
-    </div>
-  );
-};
-
-const BooksTab: React.FC = () => {
-  const { soVbs, loaiVbs, config, saveBook, toggleBookStatus, setBookStartNumber, createNewYearBooks } = useApp();
-  const [edit, setEdit] = useState<Partial<SoVanBan> | null>(null);
-  const [startMap, setStartMap] = useState<Record<string, string>>({});
-  const [year, setYear] = useState(String(Number(config.ngay_he_thong.slice(0, 4)) + 1));
-
-  return (
-    <div className="card">
-      <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 className="card-title">Sổ văn bản</h2>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input className="input" style={{ width: 90 }} value={year} onChange={(e) => setYear(e.target.value)} />
-          <button className="btn btn-secondary" onClick={() => createNewYearBooks(Number(year))}>Tạo sổ năm mới</button>
-          <button className="btn btn-primary" onClick={() => setEdit({ ten: '', nam: Number(config.ngay_he_thong.slice(0, 4)), huong: 'DI', mau_ky_hieu: '{so}/{nam}/{ky_hieu}-{ma_cong_ty}', so_luong_so_trong: 3, loai_id: loaiVbs[0]?.id ?? null })}>+ Thêm sổ</button>
-        </div>
-      </div>
-      <div className="table-wrap">
-        <table className="table">
-          <thead><tr><th>Tên sổ</th><th>Năm</th><th>Hướng</th><th>Mẫu ký hiệu</th><th>Số hiện tại</th><th>Số trống/ngày</th><th>Trạng thái</th><th>Đặt số bắt đầu</th><th /></tr></thead>
-          <tbody>
-            {soVbs.map((s) => (
-              <tr key={s.id}>
-                <td><strong>{s.ten}</strong></td><td>{s.nam}</td><td>{s.huong}</td>
-                <td><code>{s.mau_ky_hieu}</code></td>
-                <td className="tabular">{s.so_hien_tai}</td>
-                <td>{s.so_luong_so_trong}</td>
-                <td>{s.trang_thai === 'DANG_DUNG' ? <span className="badge badge-emerald">Đang dùng</span> : s.trang_thai === 'DA_KHOA' ? <span className="badge badge-rose">Đã khóa</span> : <span className="badge badge-slate">Ngừng dùng</span>}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <input className="input" style={{ width: 70, display: 'inline-block' }} type="number" min={1} value={startMap[s.id] || ''} onChange={(e) => setStartMap({ ...startMap, [s.id]: e.target.value })} />
-                  <button className="btn btn-ghost btn-sm" disabled={!startMap[s.id]} onClick={() => setBookStartNumber(s.id, Number(startMap[s.id]))}>Đặt</button>
-                </td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <button className="btn btn-ghost btn-sm" onClick={() => setEdit(s)}>Sửa</button>
-                  {s.trang_thai === 'DANG_DUNG' ? (
-                    <>
-                      <button className="btn btn-ghost btn-sm" onClick={() => toggleBookStatus(s.id, 'NGUNG_DUNG')}>Ngừng</button>
-                      <button className="btn btn-ghost btn-sm" onClick={() => toggleBookStatus(s.id, 'DA_KHOA')}>Khóa sổ</button>
-                    </>
-                  ) : s.trang_thai === 'NGUNG_DUNG' ? (
-                    <button className="btn btn-ghost btn-sm" onClick={() => toggleBookStatus(s.id, 'DANG_DUNG')}>Dùng lại</button>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {edit && (
-        <div className="overlay" onClick={() => setEdit(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header"><strong>{edit.id ? 'Sửa sổ' : 'Thêm sổ'}</strong></div>
-            <div className="modal-body">
-              <div className="form-group"><label className="form-label">Tên sổ</label>
-                <input className="input" value={edit.ten || ''} onChange={(e) => setEdit({ ...edit, ten: e.target.value })} /></div>
-              <div className="form-grid">
-                <div className="form-group"><label className="form-label">Năm</label>
-                  <input className="input" type="number" value={edit.nam || ''} onChange={(e) => setEdit({ ...edit, nam: Number(e.target.value) })} /></div>
-                <div className="form-group"><label className="form-label">Hướng</label>
-                  <select className="select" value={edit.huong} onChange={(e) => setEdit({ ...edit, huong: e.target.value as 'DI' | 'DEN' })}>
-                    <option value="DI">Đi</option><option value="DEN">Đến</option></select></div>
-                <div className="form-group"><label className="form-label">Loại văn bản</label>
-                  <select className="select" value={edit.loai_id || ''} onChange={(e) => setEdit({ ...edit, loai_id: e.target.value || null })}>
-                    <option value="">(Theo nơi gửi)</option>
-                    {loaiVbs.map((l) => <option key={l.id} value={l.id}>{l.ten}</option>)}</select></div>
-                <div className="form-group"><label className="form-label">Số trống mỗi ngày (N)</label>
-                  <input className="input" type="number" min={0} value={edit.so_luong_so_trong ?? 0} onChange={(e) => setEdit({ ...edit, so_luong_so_trong: Number(e.target.value) })} /></div>
-              </div>
-              <div className="form-group"><label className="form-label">Mẫu số, ký hiệu</label>
-                <input className="input" value={edit.mau_ky_hieu || ''} onChange={(e) => setEdit({ ...edit, mau_ky_hieu: e.target.value })} />
-                <div className="form-hint">Biến: {'{so}'} {'{nam}'} {'{ky_hieu}'} {'{ma_cong_ty}'}. Mặc định: Số/Năm/Loại-Mã đơn vị</div></div>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-ghost" onClick={() => setEdit(null)}>Đóng</button>
-              <button className="btn btn-primary" disabled={!edit.ten?.trim()} onClick={() => {
-                saveBook({ so_hien_tai: 0, ngay_cap_gan_nhat: null, trang_thai: 'DANG_DUNG', ...edit, ten: edit.ten!, nam: edit.nam!, huong: edit.huong! });
-                setEdit(null);
-              }}>Lưu</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

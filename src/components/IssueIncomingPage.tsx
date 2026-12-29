@@ -37,7 +37,10 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   } = useApp();
 
   const incomingBooks = useMemo(
-    () => soVbs.filter((s) => s.huong === 'DEN' && s.trang_thai === 'DANG_DUNG'),
+    () =>
+      soVbs
+        .filter((s) => s.huong === 'DEN' && s.trang_thai === 'DANG_DUNG')
+        .sort((a, b) => b.nam - a.nam),
     [soVbs]
   );
 

@@ -36,6 +36,8 @@ export interface SoVanBan {
   mau_ky_hieu: string; // e.g. "{so}/{ky_hieu}-{ma_cong_ty}"
   so_hien_tai: number;
   so_luong_so_trong: number;
+  ngay_bat_dau?: string; // YYYY-MM-DD, mặc định YYYY-01-01
+  ngay_ket_thuc?: string; // YYYY-MM-DD, mặc định YYYY-12-31
   ngay_cap_gan_nhat: string | null; // YYYY-MM-DD
   ngay_da_chot?: string | null; // ngày gần nhất đã cách số trống cuối ngày (tránh cách 2 lần)
   trang_thai: TrangThaiSo;
@@ -234,5 +236,6 @@ export type ActiveTab =
   | 'issue-incoming'
   | 'documents'
   | 'original-records'
+  | 'books'
   | 'blank-numbers'
   | 'admin';

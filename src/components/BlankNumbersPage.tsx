@@ -24,7 +24,9 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
     addToast, canViewBook,
   } = useApp();
 
-  const books = soVbs.filter((s) => s.huong === 'DI' && canViewBook(s));
+  const books = soVbs
+    .filter((s) => s.huong === 'DI' && canViewBook(s))
+    .sort((a, b) => b.nam - a.nam);
   const [bookId, setBookId] = useState(books[0]?.id || '');
   const [mode, setMode] = useState<Mode>(null);
   const empty: FormState = { ngay_vb: config.ngay_he_thong, trich_yeu: '', nguoi_ky: '', noi_nhan: '', ghi_chu: '', ky_hieu: '', ly_do: '' };

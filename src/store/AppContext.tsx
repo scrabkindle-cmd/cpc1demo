@@ -38,7 +38,7 @@ import {
   padNumber,
   toPascal,
 } from '../utils/vietnamese';
-import { chotTheoNgay, homNayThuc, isSunday, listSkippedNonSundayDays, soGocChoNgay, soNamMoiConThieu } from '../utils/chotNgay';
+import { blankCountForSkippedDay, chotTheoNgay, homNayThuc, isSunday, listSkippedDays, soGocChoNgay, soNamMoiConThieu } from '../utils/chotNgay';
 import { checkFile, clearFiles, isPdfA, saveFile } from '../utils/files';
 import { chuyenTiepChoNhan, khopSoLuong, nguoiDangGiu, phieuDangMo, soLuongText } from '../utils/hoSo';
 
@@ -180,6 +180,7 @@ interface AppContextValue extends AppState {
   canExport: () => boolean;
   canAddDocType: () => boolean;
   canAddIncomingBook: () => boolean;
+  canManageBooks: () => boolean;
   isAdmin: () => boolean;
   // Helpers
   getProjectedNumber: (soVbId: string, ngayVb?: string) => number | null;
@@ -266,7 +267,25 @@ function parseState(raw: string | null): AppState {
   try {
     const parsed = JSON.parse(raw) as Partial<AppState>;
     const base = getDefaultState();
-    return { ...base, ...parsed, danhMucTuTao: Array.isArray(parsed.danhMucTuTao) ? parsed.danhMucTuTao : [], config: { ...base.config, ...parsed.config } };
+    const rawBooks = Array.isArray(parsed.soVbs) ? parsed.soVbs : base.soVbs;
+    const normalizedBooks = rawBooks
+      .map((s) => ({
+        ...s,
+        ngay_bat_dau: s.ngay_bat_dau || `${s.nam}-01-01`,
+        ngay_ket_thuc: s.ngay_ket_thuc || `${s.nam}-12-31`,
+        so_luong_so_trong:
+          !s.ngay_bat_dau && s.id === 'so_hdqt_2026' && s.so_luong_so_trong === 3
+            ? 1
+            : s.so_luong_so_trong,
+      }))
+      .sort((a, b) => b.nam - a.nam);
+    return {
+      ...base,
+      ...parsed,
+      soVbs: normalizedBooks,
+      danhMucTuTao: Array.isArray(parsed.danhMucTuTao) ? parsed.danhMucTuTao : [],
+      config: { ...base.config, ...parsed.config },
+    };
   } catch {
     return getDefaultState();
   }
@@ -436,6 +455,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentUser?.vai_tro === 'ADMIN' ||
     (currentUser?.vai_tro === 'VAN_THU' && state.config.cho_phep_van_thu_them_so_den);
 
+  const canManageBooks = () =>
+    currentUser?.vai_tro === 'ADMIN' || currentUser?.vai_tro === 'VAN_THU';
+
   const isAdmin = () => currentUser?.vai_tro === 'ADMIN';
 
   // Ngày lớn nhất đã có hoạt động (cấp số, số trống hoặc đã chốt) trong sổ
@@ -451,8 +473,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return latest;
   };
 
-  // Các ngày bị bỏ qua trước `targetDate` cần tự động cách số trống (trừ Chủ nhật)
-  const getSkippedBlankDaysBefore = (book: SoVanBan, targetDate: string): string[] => {
+  // Các ngày bị bỏ qua trước `targetDate` cần tự động cấp số trống (ngày thường 3 số, riêng Chủ nhật chỉ giữ 1 số để vẫn có số lấy)
+  const getSkippedBlankDaysBefore = (book: SoVanBan, targetDate: string): { date: string; count: number }[] => {
     const lastDate = getLastBookDate(book);
     if (!lastDate || targetDate <= lastDate || book.so_luong_so_trong <= 0) return [];
     const existingDates = new Set<string>();
@@ -462,16 +484,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     state.soTrongs.forEach((st) => {
       if (st.so_vb_id === book.id) existingDates.add(st.ngay_giu);
     });
-    return listSkippedNonSundayDays(lastDate, targetDate, book.nam).filter((d) => !existingDates.has(d));
+    return listSkippedDays(lastDate, targetDate, book.nam)
+      .filter((d) => !existingDates.has(d))
+      .map((date) => ({ date, count: blankCountForSkippedDay(date, book.so_luong_so_trong) }))
+      .filter((x) => x.count > 0);
   };
 
   // Số kế tiếp chỉ để hiển thị, chưa giữ chỗ: mở form rồi thoát thì không mất số.
-  // Tính cả các số trống sẽ tự động cách cho các ngày bị bỏ qua trước `ngayVb` (trừ Chủ nhật).
+  // Tính cả các số trống sẽ tự động cách cho các ngày bị bỏ qua trước `ngayVb` (Chủ nhật giữ 1 số, ngày thường giữ N số).
   const getProjectedNumber = (soVbId: string, ngayVb?: string) => {
     const book = state.soVbs.find((s) => s.id === soVbId);
     if (!book) return null;
-    const skippedDays = ngayVb ? getSkippedBlankDaysBefore(book, ngayVb) : [];
-    return book.so_hien_tai + skippedDays.length * book.so_luong_so_trong + 1;
+    const skippedTotal = ngayVb
+      ? getSkippedBlankDaysBefore(book, ngayVb).reduce((sum, x) => sum + x.count, 0)
+      : 0;
+    return book.so_hien_tai + skippedTotal + 1;
   };
 
   // Số trống còn lại của đúng ngày văn bản (PDF 3.1: "Chọn đúng số trống của ngày văn bản")
@@ -513,8 +540,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (c > 0 && (!next || cmp(e.so, e.hauTo, next.so, next.hauTo) < 0)) next = e;
     }
 
-    const yearStart = book ? `${book.nam}-01-01` : null;
-    const yearEnd = book ? `${book.nam}-12-31` : state.config.ngay_he_thong;
+    const yearStart = book ? book.ngay_bat_dau || `${book.nam}-01-01` : null;
+    const yearEnd = book ? book.ngay_ket_thuc || `${book.nam}-12-31` : state.config.ngay_he_thong;
 
     const minDate = prev ? prev.date : yearStart;
     const maxDate = next ? next.date : yearEnd;
@@ -624,9 +651,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const book = state.soVbs.find((s) => s.id === soVbId && s.huong === 'DI');
     if (!book || book.trang_thai !== 'DANG_DUNG') return { error: 'Sổ văn bản không tồn tại hoặc đã ngừng dùng/khóa.' } as const;
     if (!canViewBook(book)) return { error: 'Bạn không có quyền truy cập sổ này.' } as const;
-    // Số VB có dạng [Số/Năm ban hành] nên sổ và ngày văn bản phải cùng năm
-    if (Number(ngayVb.slice(0, 4)) !== book.nam) {
-      return { error: `Ngày văn bản thuộc năm ${ngayVb.slice(0, 4)}, không lấy số trong sổ "${book.ten}".` } as const;
+    // Số VB có dạng [Số/Năm ban hành] nên ngày văn bản phải nằm trong khoảng ngày bắt đầu – kết thúc của sổ
+    const startDate = book.ngay_bat_dau || `${book.nam}-01-01`;
+    const endDate = book.ngay_ket_thuc || `${book.nam}-12-31`;
+    if (ngayVb < startDate || ngayVb > endDate) {
+      return {
+        error: `Ngày văn bản phải nằm trong khoảng ${formatDateVN(startDate)} – ${formatDateVN(endDate)} của sổ "${book.ten}".`,
+      } as const;
     }
     return { book } as const;
   };
@@ -644,10 +675,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let cursor = book.so_hien_tai;
     const soTrongCount = book.so_luong_so_trong;
 
-    // 1. Tự động cách 3 số trống cho từng ngày trước `input.ngay_vb` chưa có số (trừ Chủ nhật)
+    // 1. Tự động cấp số trống cho từng ngày trước `input.ngay_vb` chưa có số (ngày thường 3 số, Chủ nhật giữ 1 số)
     const skippedDays = getSkippedBlankDaysBefore(book, input.ngay_vb);
-    for (const d of skippedDays) {
-      for (let i = 1; i <= soTrongCount; i++) {
+    for (const { date: d, count } of skippedDays) {
+      for (let i = 1; i <= count; i++) {
         cursor += 1;
         autoBlanks.push({
           id: generateId('st'),
@@ -1634,13 +1665,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const saveBook = (bookInput: Partial<SoVanBan> & { ten: string; nam: number; huong: 'DI' | 'DEN' }) => {
     if (!currentUser) return;
     const allowed =
-      isAdmin() ||
+      canManageBooks() ||
       (bookInput.huong === 'DEN' && canAddIncomingBook());
     if (!allowed) return;
+    const startDate = bookInput.ngay_bat_dau || `${bookInput.nam}-01-01`;
+    const endDate = bookInput.ngay_ket_thuc || `${bookInput.nam}-12-31`;
+    const sortBooks = (list: SoVanBan[]) => [...list].sort((a, b) => b.nam - a.nam);
     if (bookInput.id) {
       setState((prev) => ({
         ...prev,
-        soVbs: prev.soVbs.map((s) => (s.id === bookInput.id ? { ...s, ...bookInput } : s)),
+        soVbs: sortBooks(
+          prev.soVbs.map((s) =>
+            s.id === bookInput.id
+              ? { ...s, ...bookInput, ngay_bat_dau: startDate, ngay_ket_thuc: endDate }
+              : s
+          )
+        ),
         logs: [
           {
             id: generateId('log'),
@@ -1659,6 +1699,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       addToast(`Đã cập nhật sổ "${bookInput.ten}".`, 'success');
     } else {
+      const defaultBlanks =
+        bookInput.huong === 'DEN' ? 0 : bookInput.loai_id === 'loai_hdqt' ? 1 : 3;
       const created: SoVanBan = {
         id: generateId('so'),
         ten: bookInput.ten,
@@ -1667,16 +1709,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loai_id: bookInput.loai_id ?? null,
         mau_ky_hieu:
           bookInput.mau_ky_hieu ||
-          (bookInput.huong === 'DEN' ? 'Số đến: {so}' : '{so}/{ky_hieu}-{ma_cong_ty}'),
+          (bookInput.huong === 'DEN' ? 'Số đến: {so}' : '{so}/{nam}/{ky_hieu}-{ma_cong_ty}'),
         so_hien_tai: bookInput.so_hien_tai ?? 0,
-        so_luong_so_trong: bookInput.so_luong_so_trong ?? (bookInput.huong === 'DEN' ? 0 : 3),
+        so_luong_so_trong: bookInput.so_luong_so_trong ?? defaultBlanks,
+        ngay_bat_dau: startDate,
+        ngay_ket_thuc: endDate,
         ngay_cap_gan_nhat: null,
         trang_thai: 'DANG_DUNG',
         gioi_han_vai_tro: bookInput.gioi_han_vai_tro,
       };
       setState((prev) => ({
         ...prev,
-        soVbs: [...prev.soVbs, created],
+        soVbs: sortBooks([created, ...prev.soVbs]),
         logs: [
           {
             id: generateId('log'),
@@ -1685,7 +1729,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             hanh_dong: 'TAO_SO',
             doi_tuong_loai: 'SO_VAN_BAN',
             doi_tuong_id: created.id,
-            mo_ta: `Tạo mới sổ văn bản "${created.ten}"`,
+            mo_ta: `Tạo mới sổ văn bản "${created.ten}" (${formatDateVN(startDate)} – ${formatDateVN(endDate)}, bắt đầu từ số 01)`,
             du_lieu_cu: null,
             du_lieu_moi: created as unknown as Record<string, unknown>,
             thoi_gian: nowIso(),
@@ -1693,12 +1737,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev.logs,
         ],
       }));
-      addToast(`Đã tạo sổ "${created.ten}".`, 'success');
+      addToast(`Đã tạo sổ "${created.ten}" (bắt đầu từ số 01).`, 'success');
     }
   };
 
   const toggleBookStatus = (bookId: string, status: SoVanBan['trang_thai']) => {
-    if (!currentUser || !isAdmin()) return;
+    if (!currentUser || !canManageBooks()) return;
     setState((prev) => ({
       ...prev,
       soVbs: prev.soVbs.map((s) => (s.id === bookId ? { ...s, trang_thai: status } : s)),
@@ -1720,7 +1764,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setBookStartNumber = (bookId: string, startNum: number) => {
-    if (!currentUser || !isAdmin()) return;
+    if (!currentUser || !canManageBooks()) return;
     const book = state.soVbs.find((s) => s.id === bookId);
     if (!book) return;
     const lonNhat = Math.max(
@@ -1757,7 +1801,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const createNewYearBooks = (year: number) => {
-    if (!currentUser || !isAdmin()) return 0;
+    if (!currentUser || !canManageBooks()) return 0;
     const created = soNamMoiConThieu(state.soVbs, year);
     if (created.length === 0) {
       addToast(`Năm ${year} đã đủ sổ, hoặc chưa có sổ năm ${year - 1} để làm mẫu.`, 'warning');
@@ -1765,7 +1809,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setState((prev) => ({
       ...prev,
-      soVbs: [...prev.soVbs, ...created],
+      soVbs: [...created, ...prev.soVbs].sort((a, b) => b.nam - a.nam),
       logs: [
         {
           id: generateId('log'),
@@ -1994,6 +2038,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         canExport,
         canAddDocType,
         canAddIncomingBook,
+        canManageBooks,
         isAdmin,
         getProjectedNumber,
         getNextSubSuffix,

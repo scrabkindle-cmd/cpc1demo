@@ -100,14 +100,20 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [exportFromDate, setExportFromDate] = useState('');
   const [exportToDate, setExportToDate] = useState('');
 
-  // Số VB là [Số/Năm ban hành] nên chỉ hiện các sổ cùng năm với ngày văn bản
-  const activeOutgoingBooks = soVbs.filter(
-    (s) => s.huong === 'DI' && s.trang_thai === 'DANG_DUNG' && s.nam === Number(ngayVb.slice(0, 4)) && canViewBook(s)
+  // Ưu tiên hiển thị các sổ năm mới lên đầu
+  const activeOutgoingBooks = useMemo(
+    () =>
+      soVbs
+        .filter((s) => s.huong === 'DI' && s.trang_thai === 'DANG_DUNG' && canViewBook(s))
+        .sort((a, b) => b.nam - a.nam),
+    [soVbs, canViewBook]
   );
   const loaiCuaSo = soVbs.find((b) => b.id === soVbId)?.loai_id;
+  const selectedYear = Number(ngayVb.slice(0, 4));
   const selectedBook =
     activeOutgoingBooks.find((b) => b.id === soVbId) ||
-    activeOutgoingBooks.find((b) => b.loai_id === loaiCuaSo) ||
+    activeOutgoingBooks.find((b) => b.nam === selectedYear && b.loai_id === loaiCuaSo) ||
+    activeOutgoingBooks.find((b) => b.nam === selectedYear) ||
     activeOutgoingBooks[0];
   const activeTypes = useMemo(
     () => loaiVbs.filter((l) => l.dang_dung && l.ky_hieu !== 'ĐẾN'),
@@ -627,16 +633,25 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 className="select"
                 value={selectedBook?.id || ''}
                 onChange={(e) => {
-                  setSoVbId(e.target.value);
+                  const nextId = e.target.value;
+                  const nextBook = activeOutgoingBooks.find((b) => b.id === nextId);
+                  setSoVbId(nextId);
                   setLoaiIdOverride(null);
                   setChoice('AUTO');
                   setKyOverride(null);
+                  if (nextBook) {
+                    const startDate = nextBook.ngay_bat_dau || `${nextBook.nam}-01-01`;
+                    const endDate = nextBook.ngay_ket_thuc || `${nextBook.nam}-12-31`;
+                    if (ngayVb < startDate || ngayVb > endDate) {
+                      setNgayVb(startDate);
+                    }
+                  }
                 }}
                 required
               >
                 {activeOutgoingBooks.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.ten} {b.gioi_han_vai_tro ? '(Giới hạn quyền)' : ''}
+                    {b.ten}
                   </option>
                 ))}
               </select>
@@ -663,8 +678,11 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                   const loaiId = e.target.value;
                   setLoaiIdOverride(loaiId);
                   setKyOverride(null);
-                  // Loại có sổ riêng thì vào sổ riêng, loại khác (Tờ trình, Giấy mời...) lấy số trong sổ Công văn đi
+                  // Loại có sổ riêng thì vào sổ riêng cùng năm, loại khác (Tờ trình, Giấy mời...) lấy số trong sổ Công văn đi cùng năm
+                  const sameYearBooks = activeOutgoingBooks.filter((b) => b.nam === (selectedBook?.nam ?? selectedYear));
                   const so =
+                    sameYearBooks.find((b) => b.loai_id === loaiId) ||
+                    sameYearBooks.find((b) => b.loai_id === 'loai_cv') ||
                     activeOutgoingBooks.find((b) => b.loai_id === loaiId) ||
                     activeOutgoingBooks.find((b) => b.loai_id === 'loai_cv');
                   if (so && so.id !== selectedBook?.id) {
@@ -920,12 +938,25 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                         {formatDateVN(row.date)}
                       </td>
                       <td style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                        Ngày nghỉ (Chủ nhật) — không tự động cách số trống
+                        Chủ nhật — không tự động cách thêm số trống
                       </td>
                       <td>—</td>
-                      <td><span className="badge badge-slate">Nghỉ</span></td>
+                      <td><span className="badge badge-slate">Chủ nhật</span></td>
                       <td>—</td>
-                      <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>—</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setNgayVb(row.date);
+                            setChoice('AUTO');
+                            setKyOverride(null);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                        >
+                          Lấy số ngày này
+                        </button>
+                      </td>
                     </tr>
                   );
                 }
@@ -936,13 +967,18 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                     ? getAdjacentDateBounds(selectedBook.id, row.so, '', row.blankId)
                     : { minDate: null, maxDate: null };
                   const isEditingThis = editingDateKey === rowKey;
+                  const isSunBlank = isSunday(row.date);
                   return (
-                    <tr key={row.blankId} style={{ background: '#f8fafc' }}>
+                    <tr key={row.blankId} style={{ background: isSunBlank ? '#fefce8' : '#f8fafc' }}>
                       <td className="tabular">
                         <strong style={{ color: '#2563eb' }}>{padNumber(row.so)}/{selectedBook?.nam}</strong>
                       </td>
                       <td>
-                        <span className="badge badge-blue">Số trống {row.nguon === 'THU_CONG' ? '(chủ động)' : '(cách ngày)'}</span>
+                        <span className="badge badge-blue">
+                          {isSunBlank
+                            ? 'Chủ nhật (1 số)'
+                            : `Số trống ${row.nguon === 'THU_CONG' ? '(chủ động)' : '(cách ngày)'}`}
+                        </span>
                       </td>
                       <td className="tabular">
                         {isEditingThis ? (

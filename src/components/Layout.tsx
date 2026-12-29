@@ -31,6 +31,7 @@ const TAB_TITLES: Record<ActiveTab, string> = {
   'issue-incoming': 'Vào sổ văn bản đến',
   documents: 'Lưu và tra cứu văn bản nội bộ',
   'original-records': 'Theo dõi bản lưu hồ sơ gốc',
+  books: 'Quản lý sổ văn bản',
   'blank-numbers': 'Số trống & số phụ',
   admin: 'Quản trị hệ thống Văn thư',
 };
@@ -54,6 +55,7 @@ export const Layout: React.FC<LayoutProps> = ({
     canRegisterIncoming,
     canUseBlankNumbers,
     canManageBlanks,
+    canManageBooks,
     isAdmin,
     markNotificationRead,
     markAllNotificationsRead,
@@ -135,6 +137,16 @@ export const Layout: React.FC<LayoutProps> = ({
           </button>
 
           <div className="nav-section-label">Điều hành & Cấu hình</div>
+
+          {canManageBooks() && (
+            <button
+              className={`nav-item ${activeTab === 'books' ? 'active' : ''}`}
+              onClick={() => onNavigate('books')}
+            >
+              <IconCalendar size={18} />
+              Sổ văn bản
+            </button>
+          )}
 
           {(canUseBlankNumbers() || canManageBlanks() || currentUser.vai_tro === 'LANH_DAO') && (
             <button

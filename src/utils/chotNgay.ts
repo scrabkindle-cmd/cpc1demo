@@ -18,20 +18,26 @@ export const addDaysISO = (iso: string, delta: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
-/** Liệt kê các ngày không phải Chủ nhật nằm giữa `fromExclusive` và `toExclusive` trong cùng năm `nam`. */
-export const listSkippedNonSundayDays = (fromExclusive: string, toExclusive: string, nam: number): string[] => {
+/** Liệt kê tất cả các ngày nằm giữa `fromExclusive` và `toExclusive` trong cùng năm `nam`. */
+export const listSkippedDays = (fromExclusive: string, toExclusive: string, nam: number): string[] => {
   if (!fromExclusive || !toExclusive || fromExclusive >= toExclusive) return [];
   const days: string[] = [];
   let cur = addDaysISO(fromExclusive, 1);
   let guard = 0;
   while (cur < toExclusive && guard < 400) {
-    if (Number(cur.slice(0, 4)) === nam && !isSunday(cur)) {
+    if (Number(cur.slice(0, 4)) === nam) {
       days.push(cur);
     }
     cur = addDaysISO(cur, 1);
     guard++;
   }
   return days;
+};
+
+/** Số lượng số giữ sẵn cho một ngày không phát sinh văn bản: Chủ nhật giữ 1 số để vẫn có số lấy (không cách 3 số trống), ngày thường cách `defaultCount` số trống. */
+export const blankCountForSkippedDay = (iso: string, defaultCount: number): number => {
+  if (defaultCount <= 0) return 0;
+  return isSunday(iso) ? 1 : defaultCount;
 };
 
 /** Liệt kê tất cả các ngày Chủ nhật trong đoạn [fromInclusive, toInclusive]. */
@@ -61,7 +67,7 @@ interface DuLieuTheoNgay {
 const tenSoNam = (ten: string, nam: number) =>
   /\b20\d{2}\b/.test(ten) ? ten.replace(/\b20\d{2}\b/, String(nam)) : `${ten} ${nam}`;
 
-/** Các sổ của năm `nam` còn thiếu so với năm trước, đều bắt đầu lại từ 01. */
+/** Các sổ của năm `nam` còn thiếu so với năm trước, đều bắt đầu lại từ 01 từ 01/01 đến 31/12. */
 export function soNamMoiConThieu(soVbs: SoVanBan[], nam: number): SoVanBan[] {
   return soVbs
     .filter((s) => s.nam === nam - 1 && s.trang_thai !== 'NGUNG_DUNG')
@@ -71,6 +77,8 @@ export function soNamMoiConThieu(soVbs: SoVanBan[], nam: number): SoVanBan[] {
       ten: tenSoNam(s.ten, nam),
       nam,
       so_hien_tai: 0,
+      ngay_bat_dau: `${nam}-01-01`,
+      ngay_ket_thuc: `${nam}-12-31`,
       ngay_cap_gan_nhat: null,
       ngay_da_chot: null,
       trang_thai: 'DANG_DUNG',
@@ -117,11 +125,12 @@ export function chotTheoNgay<T extends DuLieuTheoNgay>(state: T): T {
       existingDates.add(ngay);
     }
 
-    // 2. Các ngày trước hôm nay không lấy số cũng tự cách số trống (trừ Chủ nhật)
-    const skipped = listSkippedNonSundayDays(startChot, homNay, s.nam);
+    // 2. Các ngày trước hôm nay không lấy số: ngày thường tự cách N số trống, riêng Chủ nhật chỉ giữ 1 số để vẫn có số lấy
+    const skipped = listSkippedDays(startChot, homNay, s.nam);
     for (const d of skipped) {
-      if (soTrongCount > 0 && !existingDates.has(d)) {
-        for (let i = 1; i <= soTrongCount; i++) {
+      const cnt = blankCountForSkippedDay(d, soTrongCount);
+      if (cnt > 0 && !existingDates.has(d)) {
+        for (let i = 1; i <= cnt; i++) {
           cursor += 1;
           blanks.push({
             id: `st_${s.id}_${cursor}`,

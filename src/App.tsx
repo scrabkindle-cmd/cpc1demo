@@ -10,6 +10,7 @@ import { IssueIncomingPage } from './components/IssueIncomingPage';
 import { DocumentsPage } from './components/DocumentsPage';
 import { DocumentDetailDrawer } from './components/DocumentDetailDrawer';
 import { BlankNumbersPage } from './components/BlankNumbersPage';
+import { BooksPage } from './components/BooksPage';
 import { OriginalRecordsPage, type HoSoTarget } from './components/OriginalRecordsPage';
 import { AdminPage } from './components/AdminPage';
 
@@ -66,6 +67,7 @@ function Shell() {
             onOpenDoc={setOpenDocId}
           />
         )}
+        {tab === 'books' && <BooksPage />}
         {tab === 'blank-numbers' && <BlankNumbersPage key={currentUser.id} onOpenDoc={setOpenDocId} />}
         {tab === 'admin' && <AdminPage />}
       </Layout>
