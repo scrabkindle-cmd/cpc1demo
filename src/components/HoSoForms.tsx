@@ -99,15 +99,15 @@ const ViTriInput: React.FC<{ value: ViTriLuuTru; onChange: (v: ViTriLuuTru) => v
 );
 
 const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanBan: vb, onClose }) => {
-  const { createHoSoGoc, addLoaiHoSo, addToast, currentUser, hoSoGocs, loaiHoSoTuTao, config } = useApp();
+  const { createHoSoGoc, addLoaiHoSo, addToast, currentUser, hoSoGocs, loaiHoSoTuTao } = useApp();
   const dsLoaiHoSo = [...new Set([...LOAI_HO_SO_GOC, ...loaiHoSoTuTao])];
 
-  // Tính mã hồ sơ dự kiến (khớp quy tắc cấp mã trong createHoSoGoc)
-  const prefix = `HSG-${config.ngay_he_thong.slice(0, 4)}-`;
-  const maxSeq = hoSoGocs
-    .filter((h) => h.ma_ho_so.startsWith(prefix))
-    .reduce((m, h) => Math.max(m, Number(h.ma_ho_so.slice(prefix.length)) || 0), 0);
-  const maHoSoDuKien = `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+  // Tính mã hồ sơ dự kiến (C001, C002, C003...)
+  const maxSeq = hoSoGocs.reduce((m, h) => {
+    const match = h.ma_ho_so.match(/(\d+)\s*$/);
+    return Math.max(m, match ? Number(match[1]) : 0);
+  }, 0);
+  const maHoSoDuKien = `C${String(maxSeq + 1).padStart(3, '0')}`;
 
   const [f, setF] = useState({
     so_ky_hieu_goc: vb?.ky_hieu ?? '',

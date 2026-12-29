@@ -923,7 +923,7 @@ export const INITIAL_NOTIFICATIONS: ThongBao[] = [
 export const INITIAL_HO_SO_GOC: HoSoGoc[] = [
   {
     id: 'hsg_1',
-    ma_ho_so: 'HSG-2026-001',
+    ma_ho_so: 'C001',
     so_ky_hieu_goc: '204/2026/HĐ-CPC1HN',
     ten_ho_so: 'Hợp đồng nguyên tắc cung ứng vật tư bao bì dược phẩm năm 2027',
     loai_ho_so: 'Hợp đồng',
@@ -964,7 +964,7 @@ export const INITIAL_HO_SO_GOC: HoSoGoc[] = [
   },
   {
     id: 'hsg_2',
-    ma_ho_so: 'HSG-2026-002',
+    ma_ho_so: 'C002',
     so_ky_hieu_goc: '88/2026/QĐ-CPC1HN',
     ten_ho_so: 'Quyết định ban hành Quy chế quản lý văn thư, lưu trữ điện tử năm 2027',
     loai_ho_so: 'Quyết định',
@@ -1005,7 +1005,7 @@ export const INITIAL_HO_SO_GOC: HoSoGoc[] = [
   },
   {
     id: 'hsg_3',
-    ma_ho_so: 'HSG-2026-003',
+    ma_ho_so: 'C003',
     so_ky_hieu_goc: 'GCN-GMP-EU-2026/09',
     ten_ho_so: 'Hồ sơ pháp lý & Giấy chứng nhận dây chuyền thuốc nhỏ mắt đạt chuẩn GMP-EU',
     loai_ho_so: 'Hồ sơ pháp lý',
@@ -1045,7 +1045,7 @@ export const INITIAL_HO_SO_GOC: HoSoGoc[] = [
   },
   {
     id: 'hsg_4',
-    ma_ho_so: 'HSG-2026-004',
+    ma_ho_so: 'C004',
     so_ky_hieu_goc: '07/2026/HĐQT-CPC1HN',
     ten_ho_so: 'Nghị quyết HĐQT về kế hoạch đầu tư mở rộng nhà máy giai đoạn 2027-2029',
     loai_ho_so: 'Biên bản',

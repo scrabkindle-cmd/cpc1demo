@@ -283,10 +283,16 @@ function parseState(raw: string | null): AppState {
             : s.so_luong_so_trong,
       }))
       .sort((a, b) => b.nam - a.nam);
+    const rawHoSos = Array.isArray(parsed.hoSoGocs) ? parsed.hoSoGocs : base.hoSoGocs;
+    const normalizedHoSos = rawHoSos.map((h) => {
+      const m = h.ma_ho_so.match(/^HSG-\d{4}-(\d+)$/i);
+      return m ? { ...h, ma_ho_so: `C${String(Number(m[1])).padStart(3, '0')}` } : h;
+    });
     return {
       ...base,
       ...parsed,
       soVbs: normalizedBooks,
+      hoSoGocs: normalizedHoSos,
       danhMucTuTao: Array.isArray(parsed.danhMucTuTao) ? parsed.danhMucTuTao : [],
       loaiHoSoTuTao: Array.isArray(parsed.loaiHoSoTuTao) ? parsed.loaiHoSoTuTao : [],
       config: { ...base.config, ...parsed.config },
@@ -1238,13 +1244,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return loi('Trình duyệt không lưu được file scan.');
     }
 
-    const prefix = `HSG-${state.config.ngay_he_thong.slice(0, 4)}-`;
-    const maxSeq = latest.current.hoSoGocs
-      .filter((h) => h.ma_ho_so.startsWith(prefix))
-      .reduce((m, h) => Math.max(m, Number(h.ma_ho_so.slice(prefix.length)) || 0), 0);
+    const maxSeq = latest.current.hoSoGocs.reduce((m, h) => {
+      const match = h.ma_ho_so.match(/(\d+)\s*$/);
+      return Math.max(m, match ? Number(match[1]) : 0);
+    }, 0);
     const hoSo: HoSoGoc = {
       id: generateId('hsg'),
-      ma_ho_so: `${prefix}${String(maxSeq + 1).padStart(3, '0')}`,
+      ma_ho_so: `C${String(maxSeq + 1).padStart(3, '0')}`,
       so_ky_hieu_goc: input.so_ky_hieu_goc.trim(),
       ten_ho_so: input.ten_ho_so.trim(),
       loai_ho_so: input.loai_ho_so,

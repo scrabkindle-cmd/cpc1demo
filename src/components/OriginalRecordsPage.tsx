@@ -49,7 +49,7 @@ const ViTriHienTai: React.FC<{ hs: HoSoGoc; phieu?: PhieuMuonTra; homNay: string
   return <span style={{ color: 'var(--text-secondary)' }}>{hs.ly_do_trang_thai || '—'}</span>;
 };
 
-/** Trích số thứ tự cuối của mã hồ sơ (VD: HSG-2026-005 -> 5). */
+/** Trích số thứ tự cuối của mã hồ sơ (VD: C005 -> 5). */
 const soThuTuHoSo = (ma: string): number => {
   const m = ma.match(/(\d+)\s*$/);
   return m ? Number(m[1]) : 0;
@@ -64,10 +64,26 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
   const [trangThai, setTrangThai] = useState<TrangThaiHoSoGoc | ''>('');
   const [ngayBanHanhTu, setNgayBanHanhTu] = useState('');
   const [ngayBanHanhDen, setNgayBanHanhDen] = useState('');
+  const [sortBy, setSortBy] = useState<'ma_ho_so' | 'ngay_ban_hanh'>('ma_ho_so');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportFromNum, setExportFromNum] = useState('');
   const [exportToNum, setExportToNum] = useState('');
   const [action, setAction] = useState<HoSoAction | null>(null);
+
+  const toggleSort = (col: 'ma_ho_so' | 'ngay_ban_hanh') => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortBy(col);
+      setSortDir('desc');
+    }
+  };
+
+  const sortArrow = (col: 'ma_ho_so' | 'ngay_ban_hanh') => {
+    if (sortBy !== col) return <span style={{ opacity: 0.4, marginLeft: 4 }}>⇅</span>;
+    return <span style={{ color: 'var(--primary)', marginLeft: 4 }}>{sortDir === 'asc' ? '↑' : '↓'}</span>;
+  };
 
   const homNay = config.ngay_he_thong;
   const all = hoSoGocs
@@ -77,10 +93,19 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
       return { hs, phieu, tt: trangThaiHienTai(hs, phieu, homNay) };
     })
     .sort((a, b) => {
-      const ta = new Date(a.hs.ngay_tao).getTime();
-      const tb = new Date(b.hs.ngay_tao).getTime();
-      if (tb !== ta) return tb - ta;
-      return b.hs.ma_ho_so.localeCompare(a.hs.ma_ho_so);
+      const mul = sortDir === 'asc' ? 1 : -1;
+      if (sortBy === 'ngay_ban_hanh') {
+        const da = a.hs.ngay_ban_hanh || '';
+        const db = b.hs.ngay_ban_hanh || '';
+        if (da !== db) {
+          if (!da) return 1;
+          if (!db) return -1;
+          return da.localeCompare(db) * mul;
+        }
+      }
+      const diff = soThuTuHoSo(a.hs.ma_ho_so) - soThuTuHoSo(b.hs.ma_ho_so);
+      if (diff !== 0) return diff * mul;
+      return (new Date(a.hs.ngay_tao).getTime() - new Date(b.hs.ngay_tao).getTime()) * mul;
     });
   const tuVanBan = target?.tuVanBanId ? vanBans.find((v) => v.id === target.tuVanBanId) : undefined;
   const dangXem = all.find((x) => x.hs.id === target?.hoSoId);
@@ -248,7 +273,29 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
           </div>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Mã hồ sơ</th><th>Số ký hiệu, tên hồ sơ</th><th>Ngày ban hành</th><th>Loại</th><th>Trạng thái</th><th>Vị trí / người giữ hiện tại</th><th>Bản mềm</th></tr></thead>
+              <thead>
+                <tr>
+                  <th
+                    style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
+                    title="Nhấn để sắp xếp theo mã hồ sơ tăng/giảm dần"
+                    onClick={() => toggleSort('ma_ho_so')}
+                  >
+                    Mã hồ sơ{sortArrow('ma_ho_so')}
+                  </th>
+                  <th>Số ký hiệu, tên hồ sơ</th>
+                  <th
+                    style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
+                    title="Nhấn để sắp xếp theo ngày ban hành tăng/giảm dần"
+                    onClick={() => toggleSort('ngay_ban_hanh')}
+                  >
+                    Ngày ban hành{sortArrow('ngay_ban_hanh')}
+                  </th>
+                  <th>Loại</th>
+                  <th>Trạng thái</th>
+                  <th>Vị trí / người giữ hiện tại</th>
+                  <th>Bản mềm</th>
+                </tr>
+              </thead>
               <tbody>
                 {rows.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>Không có hồ sơ phù hợp.</td></tr>}
                 {rows.map(({ hs, phieu, tt }) => (

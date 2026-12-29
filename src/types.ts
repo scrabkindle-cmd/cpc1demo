@@ -209,7 +209,7 @@ export interface PhieuMuonTra {
 
 export interface HoSoGoc {
   id: string;
-  ma_ho_so: string; // duy nhất, e.g. HSG-2026-001 — cũng là nội dung mã QR
+  ma_ho_so: string; // duy nhất, e.g. C001, C002 — cũng là nội dung mã QR
   so_ky_hieu_goc: string;
   ten_ho_so: string;
   loai_ho_so: string;
