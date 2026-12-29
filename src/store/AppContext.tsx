@@ -771,6 +771,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const found = getOutgoingBook(blank.so_vb_id, input.ngay_vb);
     if ('error' in found) return { ok: false, error: found.error };
     const book = found.book;
+    // Số trống chỉ được dùng đúng ngày của nó, không kéo số của ngày cũ sang ngày mới (sẽ làm lệch thứ tự số/ngày)
+    if (blank.ngay_giu !== input.ngay_vb) {
+      return {
+        ok: false,
+        error: `Số trống ${padNumber(blank.so)} thuộc ngày ${formatDateVN(blank.ngay_giu)}, chỉ được dùng cho ngày văn bản này. Ngày ${formatDateVN(input.ngay_vb)} sẽ tự lấy số kế tiếp.`,
+      };
+    }
     const adjErr = validateAdjacentDate(book.id, blank.so, '', input.ngay_vb, blank.id);
     if (adjErr) return { ok: false, error: adjErr };
     if (isDuplicateNumber(book.id, blank.so, '')) {
@@ -822,7 +829,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const found = getOutgoingBook(soVbId, state.config.ngay_he_thong);
     if ('error' in found) return { ok: false, error: found.error };
     const book = found.book;
-    const homNay = state.config.ngay_he_thong;
+    // Số trống thêm tay phải nằm sau số cuối của sổ nên ngày không được nhỏ hơn ngày của số cuối
+    const homNay = [state.config.ngay_he_thong, getLastBookDate(book) || ''].sort().pop() as string;
 
     const counter = book.so_hien_tai;
     const manual: SoTrong[] = [];
