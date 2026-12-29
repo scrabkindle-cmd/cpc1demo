@@ -124,7 +124,7 @@ export const Layout: React.FC<LayoutProps> = ({
             onClick={() => onNavigate('documents')}
           >
             <IconFileText size={18} />
-            3. Văn bản nội bộ
+            3. Tra cứu văn bản nội bộ
           </button>
 
           <button

@@ -280,6 +280,14 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
               </select>
             </div>
             <div className="form-group">
+              <label className="form-label">Từ ngày</label>
+              <input type="date" className="input tabular" value={from} onChange={(e) => setFrom(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Đến ngày</label>
+              <input type="date" className="input tabular" value={to} onChange={(e) => setTo(e.target.value)} />
+            </div>
+            <div className="form-group">
               <label className="form-label">Số VB (điền tay)</label>
               <input
                 className="input tabular"
@@ -287,14 +295,6 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
                 value={soFilter}
                 onChange={(e) => setSoFilter(e.target.value)}
               />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Từ ngày</label>
-              <input type="date" className="input tabular" value={from} onChange={(e) => setFrom(e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Đến ngày</label>
-              <input type="date" className="input tabular" value={to} onChange={(e) => setTo(e.target.value)} />
             </div>
             <div className="form-group">
               <label className="form-label">Người tạo</label>

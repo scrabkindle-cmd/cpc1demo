@@ -49,12 +49,24 @@ const ViTriHienTai: React.FC<{ hs: HoSoGoc; phieu?: PhieuMuonTra; homNay: string
   return <span style={{ color: 'var(--text-secondary)' }}>{hs.ly_do_trang_thai || '—'}</span>;
 };
 
+/** Trích số thứ tự cuối của mã hồ sơ (VD: HSG-2026-005 -> 5). */
+const soThuTuHoSo = (ma: string): number => {
+  const m = ma.match(/(\d+)\s*$/);
+  return m ? Number(m[1]) : 0;
+};
+
 export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, onOpenDoc }) => {
-  const { hoSoGocs, phieuMuonTras, vanBans, config, currentUser, canViewHoSo, canManageHoSoGoc, addToast } = useApp();
+  const { hoSoGocs, loaiHoSoTuTao, phieuMuonTras, vanBans, config, currentUser, canViewHoSo, canManageHoSoGoc, addToast } = useApp();
+  const dsLoaiHoSo = [...new Set([...LOAI_HO_SO_GOC, ...loaiHoSoTuTao])];
   const [tab, setTab] = useState<'kho' | 'phieu'>('kho');
   const [q, setQ] = useState('');
   const [loai, setLoai] = useState('');
   const [trangThai, setTrangThai] = useState<TrangThaiHoSoGoc | ''>('');
+  const [ngayBanHanhTu, setNgayBanHanhTu] = useState('');
+  const [ngayBanHanhDen, setNgayBanHanhDen] = useState('');
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportFromNum, setExportFromNum] = useState('');
+  const [exportToNum, setExportToNum] = useState('');
   const [action, setAction] = useState<HoSoAction | null>(null);
 
   const homNay = config.ngay_he_thong;
@@ -63,6 +75,12 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
     .map((hs) => {
       const phieu = phieuDangMo(phieuMuonTras, hs.id);
       return { hs, phieu, tt: trangThaiHienTai(hs, phieu, homNay) };
+    })
+    .sort((a, b) => {
+      const ta = new Date(a.hs.ngay_tao).getTime();
+      const tb = new Date(b.hs.ngay_tao).getTime();
+      if (tb !== ta) return tb - ta;
+      return b.hs.ma_ho_so.localeCompare(a.hs.ma_ho_so);
     });
   const tuVanBan = target?.tuVanBanId ? vanBans.find((v) => v.id === target.tuVanBanId) : undefined;
   const dangXem = all.find((x) => x.hs.id === target?.hoSoId);
@@ -71,8 +89,21 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
   const rows = all.filter(({ hs, phieu, tt }) => {
     if (loai && hs.loai_ho_so !== loai) return false;
     if (trangThai && tt !== trangThai) return false;
+    if (ngayBanHanhTu && (!hs.ngay_ban_hanh || hs.ngay_ban_hanh < ngayBanHanhTu)) return false;
+    if (ngayBanHanhDen && (!hs.ngay_ban_hanh || hs.ngay_ban_hanh > ngayBanHanhDen)) return false;
     const giu = phieu?.trang_thai === 'DANG_MUON' ? nguoiDangGiu(phieu) : null;
-    const hay = removeDiacritics([hs.ma_ho_so, hs.so_ky_hieu_goc, hs.ten_ho_so, hs.loai_ho_so, hs.doi_tac, viTriText(hs.vi_tri), giu?.ten, giu?.bo_phan].join(' '));
+    const hay = removeDiacritics([
+      hs.ma_ho_so,
+      hs.so_ky_hieu_goc,
+      hs.ten_ho_so,
+      hs.loai_ho_so,
+      hs.doi_tac,
+      hs.ngay_ban_hanh,
+      formatDateVN(hs.ngay_ban_hanh),
+      viTriText(hs.vi_tri),
+      giu?.ten,
+      giu?.bo_phan,
+    ].join(' '));
     return words.every((w) => hay.includes(w));
   });
 
@@ -94,16 +125,49 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
     } else if (rows.length === 0) addToast(`Không tìm thấy hồ sơ "${q.trim()}".`, 'error');
   };
 
-  const xuatExcel = () =>
+  const openExportModal = () => {
+    const nums = rows.map((r) => soThuTuHoSo(r.hs.ma_ho_so)).filter((n) => n > 0);
+    setExportFromNum(nums.length > 0 ? String(Math.min(...nums)) : '');
+    setExportToNum(nums.length > 0 ? String(Math.max(...nums)) : '');
+    setShowExportModal(true);
+  };
+
+  const exportRows = (() => {
+    const fromN = exportFromNum.trim() ? Number(exportFromNum) : null;
+    const toN = exportToNum.trim() ? Number(exportToNum) : null;
+    const lo = fromN !== null && toN !== null ? Math.min(fromN, toN) : fromN;
+    const hi = fromN !== null && toN !== null ? Math.max(fromN, toN) : toN;
+    return rows
+      .filter(({ hs }) => {
+        const n = soThuTuHoSo(hs.ma_ho_so);
+        if (lo !== null && !Number.isNaN(lo) && n < lo) return false;
+        if (hi !== null && !Number.isNaN(hi) && n > hi) return false;
+        return true;
+      })
+      .sort((a, b) => soThuTuHoSo(a.hs.ma_ho_so) - soThuTuHoSo(b.hs.ma_ho_so));
+  })();
+
+  const xuatExcel = () => {
+    if (exportRows.length === 0) {
+      addToast('Không có hồ sơ nào trong khoảng số đã chọn.', 'warning');
+      return;
+    }
+    const suffix =
+      exportFromNum || exportToNum
+        ? `_So${exportFromNum || 'dau'}_den_${exportToNum || 'cuoi'}`
+        : '';
     exportToExcel(
-      `HoSoGoc_${homNay}`,
+      `HoSoGoc_${homNay}${suffix}`,
       'Hồ sơ gốc',
       ['STT', 'Mã hồ sơ', 'Số ký hiệu gốc', 'Tên hồ sơ', 'Loại', 'Đối tác', 'Ngày ban hành', 'Ngày hiệu lực', 'Thời hạn lưu', 'Số lượng', 'Trạng thái', 'Vị trí lưu chuẩn', 'Người đang giữ', 'Hạn trả'],
-      rows.map(({ hs, phieu, tt }, i) => {
+      exportRows.map(({ hs, phieu, tt }, i) => {
         const muon = phieu?.trang_thai === 'DANG_MUON' ? phieu : null;
         return [i + 1, hs.ma_ho_so, hs.so_ky_hieu_goc, hs.ten_ho_so, hs.loai_ho_so, hs.doi_tac, formatDateVN(hs.ngay_ban_hanh), formatDateVN(hs.ngay_hieu_luc), hs.thoi_han_luu_tru, soLuongText(hs.so_luong), TRANG_THAI_HO_SO[tt].label, viTriText(hs.vi_tri), muon ? `${nguoiDangGiu(muon).ten} (${nguoiDangGiu(muon).bo_phan})` : '', muon ? formatDateVN(muon.han_tra) : ''];
       })
     );
+    addToast(`Đã xuất ${exportRows.length} hồ sơ ra Excel.`, 'success');
+    setShowExportModal(false);
+  };
 
   return (
     <div>
@@ -129,36 +193,69 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
 
       {tab === 'kho' && (
         <div className="card">
-          <div className="card-header">
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: 1 }}>
-              <div style={{ position: 'relative', flex: '1 1 300px' }}>
+          <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: 1, alignItems: 'center' }}>
+              <div style={{ position: 'relative', flex: '1 1 260px' }}>
                 <span style={{ position: 'absolute', left: 10, top: 8, color: 'var(--text-muted)' }}><IconSearch size={15} /></span>
-                <input className="input" autoFocus style={{ paddingLeft: 32 }} aria-label="Quét mã hoặc tìm hồ sơ" placeholder="Quét mã QR hoặc gõ mã, số ký hiệu, tên, đối tác, tủ, người giữ"
+                <input className="input" autoFocus style={{ paddingLeft: 32 }} aria-label="Quét mã hoặc tìm hồ sơ" placeholder="Quét mã QR hoặc gõ mã, số ký hiệu, tên, đối tác, ngày ban hành..."
                   value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && q.trim()) quet(); }} />
               </div>
-              <select className="select" style={{ width: 170 }} aria-label="Loại hồ sơ" value={loai} onChange={(e) => setLoai(e.target.value)}>
+              <select className="select" style={{ width: 155 }} aria-label="Loại hồ sơ" value={loai} onChange={(e) => setLoai(e.target.value)}>
                 <option value="">Tất cả loại hồ sơ</option>
-                {LOAI_HO_SO_GOC.map((l) => <option key={l}>{l}</option>)}
+                {dsLoaiHoSo.map((l) => <option key={l}>{l}</option>)}
               </select>
-              <select className="select" style={{ width: 190 }} aria-label="Trạng thái" value={trangThai} onChange={(e) => setTrangThai(e.target.value as TrangThaiHoSoGoc | '')}>
+              <select className="select" style={{ width: 170 }} aria-label="Trạng thái" value={trangThai} onChange={(e) => setTrangThai(e.target.value as TrangThaiHoSoGoc | '')}>
                 <option value="">Tất cả trạng thái</option>
                 {Object.entries(TRANG_THAI_HO_SO).map(([k, v]) => <option key={k} value={k}>{v.label} ({all.filter((x) => x.tt === k).length})</option>)}
               </select>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Ban hành:</span>
+                <input
+                  type="date"
+                  className="input tabular"
+                  style={{ width: 138 }}
+                  aria-label="Ngày ban hành từ"
+                  title="Ngày ban hành từ"
+                  value={ngayBanHanhTu}
+                  onChange={(e) => setNgayBanHanhTu(e.target.value)}
+                />
+                <span style={{ color: 'var(--text-muted)' }}>–</span>
+                <input
+                  type="date"
+                  className="input tabular"
+                  style={{ width: 138 }}
+                  aria-label="Ngày ban hành đến"
+                  title="Ngày ban hành đến"
+                  value={ngayBanHanhDen}
+                  onChange={(e) => setNgayBanHanhDen(e.target.value)}
+                />
+                {(ngayBanHanhTu || ngayBanHanhDen) && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    title="Xóa lọc ngày ban hành"
+                    onClick={() => { setNgayBanHanhTu(''); setNgayBanHanhDen(''); }}
+                  >
+                    <IconX size={13} />
+                  </button>
+                )}
+              </div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-secondary" disabled={rows.length === 0} onClick={xuatExcel}><IconDownload size={14} /> Xuất Excel</button>
+              <button className="btn btn-secondary" disabled={rows.length === 0} onClick={openExportModal}><IconDownload size={14} /> Xuất Excel</button>
               {canManageHoSoGoc() && <button className="btn btn-primary" onClick={() => setAction({ kind: 'nhap' })}><IconPlus size={14} /> Nhập kho hồ sơ</button>}
             </div>
           </div>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Mã hồ sơ</th><th>Số ký hiệu, tên hồ sơ</th><th>Loại</th><th>Trạng thái</th><th>Vị trí / người giữ hiện tại</th><th>Bản mềm</th></tr></thead>
+              <thead><tr><th>Mã hồ sơ</th><th>Số ký hiệu, tên hồ sơ</th><th>Ngày ban hành</th><th>Loại</th><th>Trạng thái</th><th>Vị trí / người giữ hiện tại</th><th>Bản mềm</th></tr></thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>Không có hồ sơ phù hợp.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>Không có hồ sơ phù hợp.</td></tr>}
                 {rows.map(({ hs, phieu, tt }) => (
                   <tr key={hs.id} className={tt === 'QUA_HAN_TRA' ? 'row-overdue' : ''} style={{ cursor: 'pointer' }} onClick={() => onTargetChange({ hoSoId: hs.id })}>
                     <td className="tabular" style={{ whiteSpace: 'nowrap' }}><strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>{hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}</td>
-                    <td style={{ maxWidth: 340 }}><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
+                    <td style={{ maxWidth: 320 }}><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
+                    <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(hs.ngay_ban_hanh)}</td>
                     <td>{hs.loai_ho_so}</td>
                     <td>
                       <span className={`badge ${TRANG_THAI_HO_SO[tt].badge}`}>{TRANG_THAI_HO_SO[tt].label}</span>
@@ -204,6 +301,69 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange, o
       {dangXem && <HoSoDrawer key={dangXem.hs.id} {...dangXem} homNay={homNay} onClose={() => onTargetChange(null)} onAction={setAction} onOpenDoc={onOpenDoc} />}
       {tuVanBan && canManageHoSoGoc() && <HoSoForm action={{ kind: 'nhap', tuVanBan }} onClose={() => onTargetChange(null)} />}
       {action && <HoSoForm action={action} onClose={() => setAction(null)} />}
+      {showExportModal && (
+        <div className="overlay" onClick={() => setShowExportModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong>Chọn khoảng hồ sơ xuất Excel</strong>
+              <button type="button" className="icon-btn" onClick={() => setShowExportModal(false)}>
+                <IconX size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="form-grid">
+                <div className="form-group">
+                  <label className="form-label">Từ hồ sơ số</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="input tabular"
+                    value={exportFromNum}
+                    onChange={(e) => setExportFromNum(e.target.value)}
+                    placeholder="VD: 1"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Đến hồ sơ số</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="input tabular"
+                    value={exportToNum}
+                    onChange={(e) => setExportToNum(e.target.value)}
+                    placeholder="VD: 10"
+                  />
+                </div>
+              </div>
+              <div className="alert alert-info" style={{ marginTop: 10, fontSize: 13 }}>
+                <div>
+                  Sẽ xuất <strong>{exportRows.length}</strong> hồ sơ
+                  {exportRows.length > 0 && (
+                    <>
+                      {' '}(<strong>{exportRows[0].hs.ma_ho_so}</strong>
+                      {exportRows.length > 1 ? ` → ${exportRows[exportRows.length - 1].hs.ma_ho_so}` : ''})
+                    </>
+                  )}
+                  . Để trống cả 2 ô nếu muốn xuất toàn bộ danh sách đang lọc.
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setShowExportModal(false)}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={exportRows.length === 0}
+                onClick={xuatExcel}
+              >
+                <IconDownload size={14} /> Xuất Excel ({exportRows.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

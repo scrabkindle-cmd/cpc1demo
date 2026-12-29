@@ -12,6 +12,7 @@ import {
   INITIAL_SO_VB,
   INITIAL_USERS,
   INITIAL_VAN_BAN,
+  LOAI_HO_SO_GOC,
 } from '../data/mockData';
 import type {
   BanMemHoSoGoc,
@@ -55,6 +56,7 @@ interface AppState {
   vanBans: VanBan[];
   soTrongs: SoTrong[];
   danhMucTuTao: string[];
+  loaiHoSoTuTao: string[];
   attachments: TepDinhKem[];
   hoSoGocs: HoSoGoc[];
   phieuMuonTras: PhieuMuonTra[];
@@ -202,6 +204,7 @@ interface AppContextValue extends AppState {
   issueIncomingDoc: (input: IssueIncomingInput) => Promise<{ ok: boolean; doc?: VanBan; error?: string }>;
   createInternalDoc: (input: CreateInternalDocInput) => Promise<{ ok: boolean; doc?: VanBan; error?: string }>;
   addDanhMuc: (ten: string) => { ok: boolean; ten?: string; error?: string };
+  addLoaiHoSo: (ten: string) => { ok: boolean; ten?: string; error?: string };
   // Hồ sơ gốc operations
   createHoSoGoc: (input: CreateHoSoGocInput) => Promise<{ ok: boolean; hoSo?: HoSoGoc; error?: string }>;
   uploadHoSoBanMem: (hoSoId: string, file: File, meta: BanMemMeta) => Promise<KetQua>;
@@ -254,6 +257,7 @@ function getDefaultState(): AppState {
     vanBans: INITIAL_VAN_BAN,
     soTrongs: INITIAL_SO_TRONG,
     danhMucTuTao: [],
+    loaiHoSoTuTao: [],
     attachments: INITIAL_ATTACHMENTS,
     hoSoGocs: INITIAL_HO_SO_GOC,
     phieuMuonTras: INITIAL_PHIEU_MUON_TRA,
@@ -284,6 +288,7 @@ function parseState(raw: string | null): AppState {
       ...parsed,
       soVbs: normalizedBooks,
       danhMucTuTao: Array.isArray(parsed.danhMucTuTao) ? parsed.danhMucTuTao : [],
+      loaiHoSoTuTao: Array.isArray(parsed.loaiHoSoTuTao) ? parsed.loaiHoSoTuTao : [],
       config: { ...base.config, ...parsed.config },
     };
   } catch {
@@ -1095,6 +1100,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, ten: clean };
   };
 
+  // Thêm mới Loại hồ sơ gốc
+  const addLoaiHoSo = (ten: string) => {
+    const clean = ten.trim();
+    if (!clean) return { ok: false, error: 'Vui lòng nhập tên loại hồ sơ.' };
+    const all = [...LOAI_HO_SO_GOC, ...state.loaiHoSoTuTao];
+    const existed = all.find((c) => c.toLowerCase() === clean.toLowerCase());
+    if (existed) return { ok: false, error: `Loại hồ sơ "${existed}" đã tồn tại.` };
+    setState((prev) => ({
+      ...prev,
+      loaiHoSoTuTao: [...prev.loaiHoSoTuTao, clean],
+    }));
+    addToast(`Đã thêm loại hồ sơ "${clean}".`, 'success');
+    return { ok: true, ten: clean };
+  };
+
   // Lưu văn bản nội bộ (Quy trình, Quy định, Hợp đồng, HĐQT, Giấy chứng nhận...)
   const createInternalDoc = async (input: CreateInternalDocInput) => {
     if (!currentUser) return { ok: false, error: 'Chưa đăng nhập.' };
@@ -1165,7 +1185,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const bm: BanMemHoSoGoc = {
       id: generateId('bm'),
       ten_file: buildAutoFileName(
-        hs.ngay_ban_hanh,
+        hs.ngay_ban_hanh || state.config.ngay_he_thong,
         hs.so_ky_hieu_goc,
         `${hs.ten_ho_so.slice(0, 40)} ${meta.loai_ban === 'BAN_SCAN_GOC' ? 'Ban scan ho so goc' : meta.phien_ban}`,
         file.name
@@ -1186,14 +1206,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createHoSoGoc = async (input: CreateHoSoGocInput) => {
     if (!currentUser || !canManageHoSoGoc()) return loi('Chỉ Văn thư hoặc Admin được nhập kho hồ sơ gốc.');
-    if (!input.so_ky_hieu_goc.trim() || !input.ten_ho_so.trim()) return loi('Vui lòng nhập số ký hiệu gốc và tên hồ sơ.');
-    if (!input.ngay_ban_hanh) return loi('Vui lòng nhập ngày ban hành.');
-    if (input.ngay_hieu_luc && input.ngay_hieu_luc < input.ngay_ban_hanh) return loi('Ngày hiệu lực không được trước ngày ban hành.');
-    if (!soLuongHopLe(input.so_luong)) return loi('Số lượng tài liệu không hợp lệ (cần ít nhất 1 bản chính hoặc phụ lục).');
-    if (Object.values(input.vi_tri).some((v) => !v.trim())) return loi('Vui lòng nhập đủ vị trí lưu trữ: cơ sở, phòng, tủ, ngăn/kệ, mã hộp.');
-    if (input.files.length > 0 && !input.nguoi_doi_chieu.trim()) return loi('Vui lòng nhập người đối chiếu bản mềm với bản cứng.');
+    if (!input.so_ky_hieu_goc.trim() || !input.loai_ho_so.trim() || !input.ten_ho_so.trim()) {
+      return loi('Vui lòng nhập số hiệu / ký hiệu văn bản gốc, loại hồ sơ và tên hồ sơ.');
+    }
+    if (input.ngay_ban_hanh && input.ngay_hieu_luc && input.ngay_hieu_luc < input.ngay_ban_hanh) {
+      return loi('Ngày hiệu lực không được trước ngày ban hành.');
+    }
     const loiTep = input.files.map(checkFile).find(Boolean);
     if (loiTep) return loi(loiTep);
+
+    const safeNum = (n: number) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
+    const soLuongSafe: SoLuongHoSo = {
+      ban_chinh: safeNum(input.so_luong.ban_chinh),
+      phu_luc: safeNum(input.so_luong.phu_luc),
+      so_trang: safeNum(input.so_luong.so_trang),
+    };
 
     const banMems: BanMemHoSoGoc[] = [];
     try {
@@ -1226,7 +1253,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ngay_hieu_luc: input.ngay_hieu_luc,
       gia_tri_luu_tru: input.gia_tri_luu_tru.trim(),
       thoi_han_luu_tru: input.thoi_han_luu_tru.trim(),
-      so_luong: input.so_luong,
+      so_luong: soLuongSafe,
       trang_thai: 'DANG_LUU_KHO',
       la_mat: input.la_mat,
       vi_tri: input.vi_tri,
@@ -2053,6 +2080,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         issueIncomingDoc,
         createInternalDoc,
         addDanhMuc,
+        addLoaiHoSo,
         createHoSoGoc,
         uploadHoSoBanMem,
         capNhatViTri,
