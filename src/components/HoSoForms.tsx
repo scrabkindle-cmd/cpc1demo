@@ -197,7 +197,7 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
       title="Nhập kho hồ sơ gốc"
       submitText="Nhập kho và cấp mã"
       onClose={onClose}
-      onSubmit={() => createHoSoGoc({ ...f, la_mat: vb?.la_mat ?? false, so_luong: thanhSo(soLuong), vi_tri: viTri, files, van_ban_id: vb?.id })}
+      onSubmit={() => createHoSoGoc({ ...f, la_mat: false, so_luong: thanhSo(soLuong), vi_tri: viTri, files, van_ban_id: vb?.id })}
     >
       <div
         style={{
@@ -443,8 +443,8 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
       .filter((h): h is HoSoGoc => Boolean(h))
       .map((hs) => ({
         ho_so_id: hs.id,
-        han_tra: hs.la_mat ? addDaysIso(homNay, 5) : hanMacDinh,
-        tinh_trang_giao: hs.la_mat ? 'Bản gốc, niêm phong/bìa nguyên vẹn' : 'Bản gốc, đủ trang',
+        han_tra: hanMacDinh,
+        tinh_trang_giao: 'Bản gốc, đủ trang',
       }));
   });
 
@@ -453,14 +453,6 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
   const quaHanCuaNguoi = hoSoQuaHanCuaNguoi(phieuMuonTras, hoSoGocs, nguoiMuonId, homNay);
 
   const selectedIdSet = new Set(dongList.map((d) => d.ho_so_id));
-  const coHoSoMat = dongList.some((d) => hoSoGocs.find((h) => h.id === d.ho_so_id)?.la_mat);
-
-  // Tự động gợi ý chuyển sang "Lãnh đạo đã duyệt" nếu danh sách có hồ sơ Mật
-  useEffect(() => {
-    if (coHoSoMat && hinhThuc !== 'LANH_DAO_DUYET') {
-      setHinhThuc('LANH_DAO_DUYET');
-    }
-  }, [coHoSoMat]);
 
   const handleChangeHanTraChung = (nextHan: string) => {
     setHanTraChung(nextHan);
@@ -478,7 +470,7 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
       {
         ho_so_id: hs.id,
         han_tra: hanTraChung || addDaysIso(ngayMuon, 7),
-        tinh_trang_giao: hs.la_mat ? 'Bản gốc, niêm phong/bìa nguyên vẹn' : 'Bản gốc, đủ trang',
+        tinh_trang_giao: 'Bản gốc, đủ trang',
       },
     ]);
     setScanQ('');
@@ -702,7 +694,6 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
                 title={`${h.so_ky_hieu_goc} — ${h.ten_ho_so}`}
               >
                 <IconPlus size={12} /> <strong>{h.ma_ho_so}</strong>
-                {h.la_mat && <span className="badge badge-rose" style={{ marginLeft: 4, fontSize: 10, padding: '1px 5px' }}>Mật</span>}
                 <span style={{ color: 'var(--text-secondary)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {h.so_ky_hieu_goc}
                 </span>
@@ -719,7 +710,6 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
               <th style={{ width: 44, textAlign: 'center' }}>STT</th>
               <th style={{ width: 82, whiteSpace: 'nowrap' }}>Mã hồ sơ</th>
               <th>Số ký hiệu / Tên hồ sơ</th>
-              <th style={{ width: 68, textAlign: 'center' }}>Nhãn</th>
               <th style={{ width: 146 }}>Hạn trả</th>
               <th style={{ width: 220 }}>Tình trạng bàn giao</th>
               <th style={{ width: 52, textAlign: 'center' }}>Thao tác</th>
@@ -728,7 +718,7 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
           <tbody>
             {dongList.length === 0 && (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+                <td colSpan={6} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
                   Chưa có hồ sơ nào trong phiếu. Quét mã QR hoặc chọn nhanh hồ sơ đang lưu kho ở trên.
                 </td>
               </tr>
@@ -745,9 +735,6 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
                   <td>
                     <div><strong>{hs.so_ky_hieu_goc}</strong> – {hs.ten_ho_so}</div>
                     <div className="form-hint">Vị trí: {viTriText(hs.vi_tri)}</div>
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    {hs.la_mat ? <span className="badge badge-rose">Mật</span> : <span style={{ color: 'var(--text-muted)' }}>—</span>}
                   </td>
                   <td>
                     <input
@@ -801,15 +788,6 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
 
       {/* KHỐI C: Xác nhận bàn giao */}
       <div className="section-title" style={{ marginTop: 18 }}>Khối C: Xác nhận bàn giao</div>
-      {coHoSoMat && (
-        <div className="alert alert-warning" style={{ marginBottom: 10 }}>
-          <IconAlert size={16} />
-          <div>
-            Phiếu có <strong>hồ sơ Mật</strong>: Văn thư cần trình Ban lãnh đạo phê duyệt trước khi xuất bản cứng và bắt buộc chọn{' '}
-            <strong>"Lãnh đạo đã duyệt"</strong>.
-          </div>
-        </div>
-      )}
 
       <div className="form-group">
         <span className="form-label">
@@ -818,7 +796,6 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
           {(['KY_BAN_CUNG', 'TIN_NHAN_EMAIL', 'LANH_DAO_DUYET'] as HinhThucXacNhanMuon[]).map((k) => {
             const active = hinhThuc === k;
-            const disabled = coHoSoMat && k !== 'LANH_DAO_DUYET';
             return (
               <label
                 key={k}
@@ -829,9 +806,9 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
                   padding: '9px 12px',
                   borderRadius: 8,
                   border: `1.5px solid ${active ? 'var(--primary)' : 'var(--border)'}`,
-                  background: active ? '#eff6ff' : disabled ? '#f8fafc' : '#fff',
-                  color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
-                  cursor: disabled ? 'not-allowed' : 'pointer',
+                  background: active ? '#eff6ff' : '#fff',
+                  color: 'var(--text-primary)',
+                  cursor: 'pointer',
                   fontSize: 13,
                   fontWeight: active ? 600 : 400,
                 }}
@@ -840,17 +817,9 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
                   type="radio"
                   name="hinh_thuc_xac_nhan"
                   checked={active}
-                  disabled={disabled}
                   onChange={() => setHinhThuc(k)}
                 />
-                <span>
-                  {HINH_THUC_XAC_NHAN_LABELS[k]}
-                  {k === 'LANH_DAO_DUYET' && (
-                    <span className="form-hint" style={{ display: 'block', marginTop: 1 }}>
-                      {coHoSoMat ? 'Bắt buộc (có hồ sơ Mật)' : 'Bắt buộc nếu có hồ sơ Mật'}
-                    </span>
-                  )}
-                </span>
+                <span>{HINH_THUC_XAC_NHAN_LABELS[k]}</span>
               </label>
             );
           })}

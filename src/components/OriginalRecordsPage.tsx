@@ -481,7 +481,7 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                           onChange={() => toggleSelectOne(hs.id)}
                         />
                       </td>
-                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}><strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>{hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}</td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}><strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong></td>
                       <td style={{ maxWidth: 320 }}><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(hs.ngay_ban_hanh)}</td>
                       <td>{hs.loai_ho_so}</td>
@@ -653,7 +653,6 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                     >
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
                         <strong style={{ color: 'var(--primary)' }}>{g.ma_phieu}</strong>
-                        {g.co_ho_so_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}
                       </td>
                       <td>
                         <strong>{g.nguoi_muon}</strong>
@@ -812,7 +811,6 @@ const HoSoDrawer: React.FC<{
           <div>
             <h2 style={{ margin: '0 0 4px', fontSize: 16 }}>{hs.ten_ho_so}</h2>
             <span className={`badge ${TRANG_THAI_HO_SO[tt].badge}`}>{TRANG_THAI_HO_SO[tt].label}</span>
-            {hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}
           </div>
           <button className="icon-btn" title="Đóng" onClick={onClose}><IconX size={16} /></button>
         </div>
@@ -975,7 +973,7 @@ const BienBanBanGiaoModal: React.FC<{
         ({ p, hs }, idx) => `
           <tr>
             <td style="text-align:center">${idx + 1}</td>
-            <td><strong>${escapeHtml(hs.ma_ho_so)}</strong>${hs.la_mat ? ' (Mật)' : ''}</td>
+            <td><strong>${escapeHtml(hs.ma_ho_so)}</strong></td>
             <td><strong>${escapeHtml(hs.so_ky_hieu_goc)}</strong><br/>${escapeHtml(hs.ten_ho_so)}</td>
             <td>${escapeHtml(viTriText(hs.vi_tri))}</td>
             <td style="text-align:center">${escapeHtml(formatDateVN(p.han_tra))}</td>
@@ -1003,7 +1001,7 @@ const BienBanBanGiaoModal: React.FC<{
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
   th, td { border: 1px solid #333; padding: 6px 8px; vertical-align: top; }
   th { background: #f3f4f6; text-align: center; }
-  .signs { display: grid; grid-template-columns: repeat(${phieuNhom.co_ho_so_mat ? 3 : 2}, 1fr); gap: 16px; margin-top: 28px; text-align: center; }
+  .signs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 28px; text-align: center; }
   .sign-title { font-weight: bold; text-transform: uppercase; }
   .sign-note { font-style: italic; font-size: 12px; margin-bottom: 56px; }
   @media print { body { margin: 12mm; } }
@@ -1053,12 +1051,6 @@ const BienBanBanGiaoModal: React.FC<{
       <div class="sign-note">(Ký, ghi rõ họ tên)</div>
       <div><strong>${escapeHtml(phieuNhom.nguoi_nhan_ho || phieuNhom.nguoi_muon)}</strong></div>
     </div>
-    ${phieuNhom.co_ho_so_mat ? `
-    <div>
-      <div class="sign-title">Ban lãnh đạo phê duyệt</div>
-      <div class="sign-note">(Bắt buộc với hồ sơ Mật)</div>
-      <div>&nbsp;</div>
-    </div>` : ''}
   </div>
 </body>
 </html>`);
@@ -1122,7 +1114,6 @@ const BienBanBanGiaoModal: React.FC<{
                       <td style={{ textAlign: 'center' }} className="tabular">{idx + 1}</td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
                         <strong>{hs.ma_ho_so}</strong>
-                        {hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 4 }}>Mật</span>}
                       </td>
                       <td><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
                       <td>{viTriText(hs.vi_tri)}</td>
@@ -1142,7 +1133,7 @@ const BienBanBanGiaoModal: React.FC<{
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: phieuNhom.co_ho_so_mat ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)',
+                gridTemplateColumns: 'repeat(2, 1fr)',
                 gap: 16,
                 marginTop: 22,
                 textAlign: 'center',
@@ -1159,13 +1150,6 @@ const BienBanBanGiaoModal: React.FC<{
                 <div className="form-hint" style={{ marginBottom: 38 }}>(Ký, ghi rõ họ tên)</div>
                 <strong>{phieuNhom.nguoi_nhan_ho || phieuNhom.nguoi_muon}</strong>
               </div>
-              {phieuNhom.co_ho_so_mat && (
-                <div>
-                  <strong>BAN LÃNH ĐẠO PHÊ DUYỆT</strong>
-                  <div className="form-hint" style={{ marginBottom: 38 }}>(Bắt buộc với hồ sơ Mật)</div>
-                  <span>&nbsp;</span>
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -1264,7 +1248,6 @@ const PhieuMuonDrawer: React.FC<{
                 <span className="badge badge-slate">
                   Đã trả {phieuNhom.so_da_tra}/{phieuNhom.so_luong} hồ sơ
                 </span>
-                {phieuNhom.co_ho_so_mat && <span className="badge badge-rose">Có hồ sơ Mật</span>}
               </div>
             </div>
             <button className="icon-btn" title="Đóng" onClick={onClose}><IconX size={16} /></button>
@@ -1373,7 +1356,6 @@ const PhieuMuonDrawer: React.FC<{
                           >
                             {hs.ma_ho_so}
                           </button>
-                          {hs.la_mat && <span className="badge badge-rose">Mật</span>}
                           <span className={`badge ${isQuaHan ? 'badge-rose' : TRANG_THAI_PHIEU[p.trang_thai].badge}`}>
                             {isQuaHan
                               ? hanTraText(conLai)

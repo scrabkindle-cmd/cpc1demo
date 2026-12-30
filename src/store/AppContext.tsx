@@ -310,16 +310,43 @@ function parseState(raw: string | null): AppState {
       }))
       .sort((a, b) => b.nam - a.nam);
     const rawHoSos = Array.isArray(parsed.hoSoGocs) ? parsed.hoSoGocs : base.hoSoGocs;
-    const normalizedHoSos = rawHoSos.map((h) => {
+    const normalizedExistingHoSos = rawHoSos.map((h) => {
       const m = h.ma_ho_so.match(/^HSG-\d{4}-(\d+)$/i);
-      return m ? { ...h, ma_ho_so: `C${String(Number(m[1])).padStart(3, '0')}` } : h;
+      return { ...(m ? { ...h, ma_ho_so: `C${String(Number(m[1])).padStart(3, '0')}` } : h), la_mat: false };
     });
+    const existingHoSoIds = new Set(normalizedExistingHoSos.map((h) => h.id));
+    const missingSeedHoSos = base.hoSoGocs.filter((h) => !existingHoSoIds.has(h.id));
+    const normalizedHoSos = [...normalizedExistingHoSos, ...missingSeedHoSos];
+
     const rawPhieus = Array.isArray(parsed.phieuMuonTras) ? parsed.phieuMuonTras : base.phieuMuonTras;
-    const normalizedPhieus = rawPhieus.map((p, idx) => {
+    const normalizedExistingPhieus = rawPhieus.map((p, idx) => {
       if (p.ma_phieu) return p;
       const nam = (p.ngay_lay || p.ngay_yeu_cau || '2026').slice(0, 4);
       return { ...p, ma_phieu: `PM-${nam}-${String(idx + 1).padStart(3, '0')}` };
     });
+    const existingPhieuIds = new Set(normalizedExistingPhieus.map((p) => p.id));
+    const existingMaPhieus = new Set(normalizedExistingPhieus.map((p) => p.ma_phieu).filter(Boolean));
+    const maRemap = new Map<string, string>();
+    const missingSeedPhieus =
+      missingSeedHoSos.length > 0
+        ? base.phieuMuonTras
+            .filter((p) => !existingPhieuIds.has(p.id))
+            .map((p) => {
+              const ma = p.ma_phieu || '';
+              if (!ma || !existingMaPhieus.has(ma)) return p;
+              let nextMa = maRemap.get(ma);
+              if (!nextMa) {
+                nextMa = sinhMaPhieuMuon(
+                  [...normalizedExistingPhieus, ...Array.from(existingMaPhieus).map((m) => ({ ma_phieu: m } as PhieuMuonTra))],
+                  p.ngay_lay || p.ngay_yeu_cau || '2026-12-30'
+                );
+                maRemap.set(ma, nextMa);
+                existingMaPhieus.add(nextMa);
+              }
+              return { ...p, ma_phieu: nextMa };
+            })
+        : [];
+    const normalizedPhieus = [...normalizedExistingPhieus, ...missingSeedPhieus];
     return {
       ...base,
       ...parsed,
@@ -1588,13 +1615,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resolved.push({
         hs,
         han_tra: item.han_tra,
-        tinh_trang_giao: item.tinh_trang_giao.trim() || (hs.la_mat ? 'Bản gốc, niêm phong/bìa nguyên vẹn' : 'Bản gốc, đủ trang'),
+        tinh_trang_giao: item.tinh_trang_giao.trim() || 'Bản gốc, đủ trang',
       });
-    }
-
-    const coMat = resolved.some((r) => r.hs.la_mat);
-    if (coMat && input.hinh_thuc_xac_nhan !== 'LANH_DAO_DUYET') {
-      return loi('Phiếu có hồ sơ Mật: bắt buộc chọn xác nhận "Lãnh đạo đã duyệt".');
     }
 
     const files = input.files ?? [];

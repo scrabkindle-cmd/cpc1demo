@@ -1042,7 +1042,7 @@ export const INITIAL_HO_SO_GOC: HoSoGoc[] = [
     thoi_han_luu_tru: 'Vĩnh viễn',
     so_luong: { ban_chinh: 1, phu_luc: 6, so_trang: 24 },
     trang_thai: 'DANG_LUU_KHO',
-    la_mat: true,
+    la_mat: false,
     vi_tri: {
       co_so: 'Trụ sở chính Hà Nội',
       phong_khu_vuc: 'Két sắt Pháp lý - Tầng 3',
@@ -1064,12 +1064,232 @@ export const INITIAL_HO_SO_GOC: HoSoGoc[] = [
         kich_thuoc: 920400,
       },
     ],
-    ghi_chu: 'Hồ sơ mật — chỉ xuất mượn khi có phê duyệt Ban TGĐ',
+    ghi_chu: 'Lưu trữ bản gốc có đầy đủ chữ ký thành viên HĐQT',
     nguoi_tao: 'Thúy Hường',
     ngay_tao: '2026-12-12T14:30:00+07:00',
     van_ban_id: 'vb_5',
   },
 ];
+
+// Sinh tự động thêm 50 mã hồ sơ gốc mẫu (C005 → C054) phủ đủ mọi loại và trạng thái để kiểm thử
+const MAU_TEN_HO_SO: Record<string, { kyHieuPrefix: string; tenMau: string[]; doiTac: string[] }> = {
+  'Hợp đồng': {
+    kyHieuPrefix: 'HĐ-CPC1HN',
+    tenMau: [
+      'Hợp đồng cung cấp nguyên liệu dược chất hoạt tính nhập khẩu',
+      'Hợp đồng phân phối thuốc kê đơn hệ thống bệnh viện miền Bắc',
+      'Hợp đồng bảo trì dây chuyền chiết rót vô trùng BFS',
+      'Hợp đồng thuê kho lạnh đạt chuẩn GSP khu công nghiệp Quang Minh',
+      'Hợp đồng gia công đóng gói vỉ nhôm - PVC dược phẩm',
+      'Hợp đồng cung cấp dịch vụ kiểm nghiệm vi sinh định kỳ',
+      'Hợp đồng mua sắm hệ thống máy sắc ký lỏng hiệu năng cao HPLC',
+    ],
+    doiTac: [
+      'Công ty CP Dược phẩm Trung ương 2',
+      'Công ty TNHH Thiết bị Y tế MedTech Việt Nam',
+      'Công ty CP Bao bì Dược phẩm Việt Nam',
+      'Công ty CP Logistics Lạnh Bắc Bộ',
+      'Bệnh viện Bạch Mai',
+    ],
+  },
+  'Quyết định': {
+    kyHieuPrefix: 'QĐ-CPC1HN',
+    tenMau: [
+      'Quyết định ban hành định mức tiêu hao nguyên vật liệu sản xuất',
+      'Quyết định phê duyệt kế hoạch thẩm định định kỳ hệ thống HVAC',
+      'Quyết định thành lập Hội đồng đánh giá nhà cung cấp nguyên liệu',
+      'Quyết định điều chỉnh cơ cấu tổ chức khối Đảm bảo chất lượng',
+      'Quyết định phê duyệt danh mục thuốc tham gia đấu thầu tập trung',
+      'Quyết định ban hành quy trình kiểm soát thay đổi trong sản xuất GMP',
+    ],
+    doiTac: ['Nội bộ CPC1 Hà Nội', 'Ban Tổng giám đốc CPC1HN'],
+  },
+  'Hồ sơ pháp lý': {
+    kyHieuPrefix: 'HSPL-CPC1HN',
+    tenMau: [
+      'Hồ sơ đăng ký gia hạn số đăng ký lưu hành thuốc nhỏ mắt Natri Clorid 0,9%',
+      'Hồ sơ công bố đủ điều kiện sản xuất trang thiết bị y tế loại B',
+      'Hồ sơ pháp lý điều chỉnh Giấy chứng nhận đăng ký doanh nghiệp lần thứ 12',
+      'Hồ sơ thẩm định an toàn phòng cháy chữa cháy nhà máy dược phẩm',
+      'Hồ sơ đánh giá tác động môi trường khu xử lý nước thải sản xuất',
+      'Hồ sơ công bố tiêu chuẩn cơ sở dung dịch xịt mũi đẳng trương',
+    ],
+    doiTac: [
+      'Cục Quản lý Dược - Bộ Y tế',
+      'Sở Y tế Hà Nội',
+      'Sở Kế hoạch và Đầu tư Hà Nội',
+      'Sở Tài nguyên và Môi trường Hà Nội',
+    ],
+  },
+  'Hồ sơ dự án': {
+    kyHieuPrefix: 'DA-CPC1HN',
+    tenMau: [
+      'Hồ sơ dự án nâng cấp dây chuyền sản xuất thuốc tiêm đông khô',
+      'Hồ sơ dự án đầu tư kho thông minh tự động AS/RS đạt chuẩn GSP',
+      'Hồ sơ dự án triển khai hệ thống quản trị nguồn lực ERP giai đoạn 2',
+      'Hồ sơ dự án mở rộng phòng thí nghiệm kiểm nghiệm đạt chuẩn GLP',
+      'Hồ sơ dự án lắp đặt hệ thống điện mặt trời áp mái nhà máy',
+      'Hồ sơ dự án nghiên cứu phát triển dạng bào chế nhỏ mắt không chất bảo quản',
+    ],
+    doiTac: [
+      'Ban Quản lý Dự án CPC1HN',
+      'Công ty CP Tư vấn Thiết kế Công nghiệp Dược',
+      'Nhà thầu Công nghệ Tự động hóa Việt Nhật',
+    ],
+  },
+  'Hồ sơ nhân sự': {
+    kyHieuPrefix: 'NS-CPC1HN',
+    tenMau: [
+      'Hồ sơ bổ nhiệm Dược sĩ phụ trách chuyên môn nhà máy sản xuất',
+      'Hồ sơ thỏa ước lao động tập thể giai đoạn 2026–2029',
+      'Hồ sơ quy chế lương thưởng và đánh giá KPI khối Kinh doanh',
+      'Hồ sơ hợp đồng lao động không xác định thời hạn đội ngũ QA/QC',
+      'Hồ sơ đào tạo cập nhật thực hành tốt sản xuất thuốc EU-GMP',
+      'Hồ sơ đăng ký thang bảng lương và nội quy lao động năm 2026',
+    ],
+    doiTac: ['Phòng TCHC - CPC1HN', 'Sở Lao động TB&XH Hà Nội'],
+  },
+  'Biên bản': {
+    kyHieuPrefix: 'BB-CPC1HN',
+    tenMau: [
+      'Biên bản họp Hội đồng quản trị thông qua kế hoạch tài chính quý IV/2026',
+      'Biên bản nghiệm thu hoàn thành lắp đặt hệ thống nước tinh khiết RO-EDI',
+      'Biên bản thanh tra định kỳ tuân thủ thực hành tốt phân phối thuốc GDP',
+      'Biên bản bàn giao hồ sơ quyết toán công trình mở rộng xưởng số 2',
+      'Biên bản kiểm kê tài sản cố định cuối năm tài chính 2026',
+      'Biên bản họp Hội đồng khoa học phê duyệt công thức sản phẩm mới',
+    ],
+    doiTac: ['Hội đồng quản trị CPC1HN', 'Đoàn kiểm tra Sở Y tế Hà Nội', 'Nội bộ CPC1 Hà Nội'],
+  },
+  'Chứng từ gốc': {
+    kyHieuPrefix: 'CT-CPC1HN',
+    tenMau: [
+      'Bộ chứng từ gốc nhập khẩu lô dây chuyền đóng ống BFS từ Đức',
+      'Chứng từ gốc quyết toán thuế thu nhập doanh nghiệp năm 2025',
+      'Bộ chứng từ bảo lãnh thực hiện hợp đồng gói thầu thuốc bệnh viện TW',
+      'Chứng từ gốc thanh toán bản quyền công nghệ bào chế viên nang mềm',
+      'Chứng từ gốc giải ngân hạn mức tín dụng đầu tư nhà máy mở rộng',
+      'Bộ chứng từ gốc kiểm toán báo cáo tài chính hợp nhất năm 2025',
+    ],
+    doiTac: [
+      'Cục Thuế TP Hà Nội',
+      'Ngân hàng TMCP Ngoại thương Việt Nam',
+      'Công ty Kiểm toán Deloitte Việt Nam',
+    ],
+  },
+  'Giấy chứng nhận': {
+    kyHieuPrefix: 'GCN-CPC1HN',
+    tenMau: [
+      'Giấy chứng nhận Thực hành tốt phòng thí nghiệm GLP số 112/2026',
+      'Giấy chứng nhận Thực hành tốt bảo quản thuốc GSP kho trung tâm',
+      'Giấy chứng nhận Hệ thống quản lý chất lượng ISO 13485:2016',
+      'Giấy chứng nhận đủ điều kiện kinh doanh dược phạm vi sản xuất',
+      'Giấy chứng nhận đăng ký nhãn hiệu độc quyền dòng sản phẩm nhỏ mắt',
+      'Giấy chứng nhận quyền sử dụng đất lô CN-04 KCN Quang Minh',
+    ],
+    doiTac: [
+      'Cục Quản lý Dược - Bộ Y tế',
+      'Cục Sở hữu trí tuệ',
+      'Tổ chức chứng nhận TÜV Rheinland',
+    ],
+  },
+};
+
+const GENERATED_HO_SO_GOC: HoSoGoc[] = Array.from({ length: 50 }, (_, idx) => {
+  const num = idx + 5; // C005 .. C054
+  const ma = `C${String(num).padStart(3, '0')}`;
+  const loai = LOAI_HO_SO_GOC[idx % LOAI_HO_SO_GOC.length];
+  const cfg = MAU_TEN_HO_SO[loai];
+  const tenGoc = cfg.tenMau[Math.floor(idx / LOAI_HO_SO_GOC.length) % cfg.tenMau.length];
+  const doiTac = cfg.doiTac[idx % cfg.doiTac.length];
+  const thang = String((idx % 12) + 1).padStart(2, '0');
+  const ngay = String(((idx * 3) % 27) + 1).padStart(2, '0');
+  const ngayBanHanh = `2026-${thang}-${ngay}`;
+  const soKyHieu = `${100 + num}/2026/${cfg.kyHieuPrefix}`;
+
+  // Phân bổ đủ mọi trạng thái:
+  // C005..C032 (28 hồ sơ): Đang lưu kho
+  // C033..C042 (10 hồ sơ): Đang cho mượn (trong hạn)
+  // C043..C047 (5 hồ sơ): Đang cho mượn nhưng quá hạn trả
+  // C048..C051 (4 hồ sơ): Đã thanh lý / bàn giao ra ngoài
+  // C052..C054 (3 hồ sơ): Báo mất / thất lạc
+  let trangThai: HoSoGoc['trang_thai'] = 'DANG_LUU_KHO';
+  let lyDoTrangThai: string | undefined;
+  if (num >= 33 && num <= 47) {
+    trangThai = 'DANG_CHO_MUON';
+  } else if (num >= 48 && num <= 51) {
+    trangThai = 'DA_THANH_LY';
+    const lyDos = [
+      'Đã thanh lý theo Biên bản tiêu hủy hồ sơ hết hạn số 14/BB-TL/2026',
+      'Đã bàn giao bản gốc cho Sở Y tế Hà Nội theo biên bản số 22/BB-BG',
+      'Đã bàn giao cho đơn vị kiểm toán độc lập kèm biên bản số 08/2026',
+      'Hết thời hạn lưu trữ 5 năm, đã thanh lý có phê duyệt Ban TGĐ',
+    ];
+    lyDoTrangThai = lyDos[num - 48];
+  } else if (num >= 52) {
+    trangThai = 'BAO_MAT';
+    const lyDos = [
+      'Thất lạc trong quá trình di chuyển tủ hồ sơ tầng 2 sang kho mới (phát hiện 15/12/2026)',
+      'Chưa tìm thấy bản cứng sau đợt kiểm kê hồ sơ cuối năm, đang rà soát phòng Kinh doanh',
+      'Báo mất bản gốc phụ lục kèm hợp đồng, đang làm thủ tục xin sao lục đối chiếu',
+    ];
+    lyDoTrangThai = lyDos[num - 52];
+  }
+
+  const coBanMem = idx % 5 !== 0; // ~80% có bản mềm, ~20% chưa có để test lọc/bổ sung
+  const tuList = ['Tủ A01', 'Tủ A02', 'Tủ B01', 'Tủ B02', 'Két K01', 'Két K02'];
+  const tu = tuList[idx % tuList.length];
+  const ngan = `Ngăn ${(idx % 4) + 1} - Kệ ${(idx % 3) + 1}`;
+  const maHop = `HOP-${loai.slice(0, 2).toUpperCase().replace(/[^A-Z]/g, 'H')}-2026-${String((idx % 12) + 1).padStart(2, '0')}`;
+  const soTrang = 8 + ((idx * 7) % 45);
+  const phuLuc = idx % 4;
+
+  return {
+    id: `hsg_${num}`,
+    ma_ho_so: ma,
+    so_ky_hieu_goc: soKyHieu,
+    ten_ho_so: `${tenGoc} (đợt ${Math.floor(idx / 8) + 1})`,
+    loai_ho_so: loai,
+    doi_tac: doiTac,
+    ngay_ban_hanh: ngayBanHanh,
+    ngay_hieu_luc: ngayBanHanh,
+    gia_tri_luu_tru: idx % 3 === 0 ? 'Hồ sơ trọng yếu' : 'Hồ sơ lưu trữ tiêu chuẩn',
+    thoi_han_luu_tru: DANH_MUC_LUU_TRU[idx % DANH_MUC_LUU_TRU.length],
+    so_luong: { ban_chinh: 1, phu_luc: phuLuc, so_trang: soTrang },
+    trang_thai: trangThai,
+    ...(lyDoTrangThai ? { ly_do_trang_thai: lyDoTrangThai } : {}),
+    la_mat: false,
+    vi_tri: {
+      co_so: idx % 4 === 0 ? 'Nhà máy Quang Minh' : 'Trụ sở chính Hà Nội',
+      phong_khu_vuc: idx % 3 === 0 ? 'Két sắt Pháp lý - Tầng 3' : 'Phòng Văn thư - Tầng 2',
+      tu_so: tu,
+      ngan_ke: ngan,
+      ma_hop: maHop,
+    },
+    ban_mems: coBanMem
+      ? [
+        {
+          id: `bm_${num}`,
+          ten_file: `${ngayBanHanh.replace(/-/g, '.')}_${soKyHieu.replace(/\//g, '-')}_BanScanGoc.pdf`,
+          ten_goc: `Scan_${ma}.pdf`,
+          loai_mime: 'application/pdf',
+          phien_ban: 'v1.0',
+          loai_ban: 'BAN_SCAN_GOC',
+          la_pdf_a: idx % 6 !== 0,
+          ngay_scan: ngayBanHanh,
+          nguoi_doi_chieu: idx % 2 === 0 ? 'Thúy Hường' : 'Đặng Thu Hà',
+          kich_thuoc: 850000 + idx * 95000,
+          ghi_chu: `Đã đối chiếu đủ ${soTrang} trang bản gốc`,
+        },
+      ]
+      : [],
+    ghi_chu: idx % 2 === 0 ? 'Bản gốc có đầy đủ chữ ký sống và dấu đỏ' : 'Đã kiểm đếm đủ trang và phụ lục kèm theo',
+    nguoi_tao: 'Thúy Hường',
+    ngay_tao: `${ngayBanHanh}T09:00:00+07:00`,
+  };
+});
+
+INITIAL_HO_SO_GOC.push(...GENERATED_HO_SO_GOC);
 
 export const INITIAL_PHIEU_MUON_TRA: PhieuMuonTra[] = [
   {
@@ -1130,3 +1350,98 @@ export const INITIAL_PHIEU_MUON_TRA: PhieuMuonTra[] = [
     ngay_tra_thuc_te: null,
   },
 ];
+
+// Phiếu mượn mẫu tương ứng với C033..C047 và các phiếu đã trả / trả một phần (PM-2026-003 .. PM-2026-011)
+const mkPhieu = (
+  id: string,
+  ma_phieu: string,
+  ho_so_id: string,
+  nguoi: { id: string; ho_ten: string; phong_ban: string },
+  ngay_lay: string,
+  han_tra: string,
+  muc_dich: string,
+  trang_thai: PhieuMuonTra['trang_thai'],
+  opts?: {
+    ngay_tra?: string | null;
+    nguoi_nhan_ho?: string;
+    hinh_thuc?: PhieuMuonTra['hinh_thuc_xac_nhan'];
+    tinh_trang?: string;
+  }
+): PhieuMuonTra => ({
+  id,
+  ma_phieu,
+  ho_so_id,
+  nguoi_muon_id: nguoi.id,
+  nguoi_muon: nguoi.ho_ten,
+  bo_phan: nguoi.phong_ban,
+  nguoi_nhan_ho: opts?.nguoi_nhan_ho,
+  ngay_yeu_cau: ngay_lay,
+  ngay_lay,
+  han_tra,
+  muc_dich,
+  so_luong_giao: { ban_chinh: 1, phu_luc: 1, so_trang: 20 },
+  tinh_trang_giao: opts?.tinh_trang ?? 'Bản gốc, đủ trang',
+  nguoi_giao_ten: 'Thúy Hường',
+  nguoi_giao_bo_phan: 'Phòng TCHC',
+  hinh_thuc_xac_nhan: opts?.hinh_thuc ?? 'KY_BAN_CUNG',
+  thoi_gian_xac_nhan_giao: `${ngay_lay}T09:00:00+07:00`,
+  thoi_gian_xac_nhan_nhan: `${ngay_lay}T09:05:00+07:00`,
+  chuoi_chuyen_giao: [],
+  kiem_tra_tra:
+    trang_thai === 'DA_TRA' && opts?.ngay_tra
+      ? [
+        {
+          id: `kt_${id}`,
+          ngay: opts.ngay_tra,
+          so_luong: { ban_chinh: 1, phu_luc: 1, so_trang: 20 },
+          nguyen_ven: true,
+          dat: true,
+          nguoi_kiem_tra: 'Thúy Hường',
+          ghi_chu: 'Đủ bản gốc, nguyên vẹn',
+        },
+      ]
+      : [],
+  trang_thai,
+  ngay_tra_thuc_te: opts?.ngay_tra ?? null,
+});
+
+const U_NV1 = { id: 'u_nhanvien', ho_ten: 'Trần Thị B', phong_ban: 'Phòng Kinh doanh' };
+const U_NV2 = { id: 'u_nv2', ho_ten: 'Lê Minh Anh', phong_ban: 'Phòng Đảm bảo chất lượng (QA)' };
+const U_NV3 = { id: 'u_nv3', ho_ten: 'Trần Quang Huy', phong_ban: 'Phòng Kinh doanh' };
+const U_LD = { id: 'u_lanhdao', ho_ten: 'Nguyễn Văn A', phong_ban: 'Ban Tổng giám đốc' };
+const U_AD = { id: 'u_admin', ho_ten: 'Quản trị Hệ thống', phong_ban: 'Phòng CNTT' };
+
+INITIAL_PHIEU_MUON_TRA.push(
+  // PM-2026-003: Đang mượn (3 hồ sơ)
+  mkPhieu('pm_3', 'PM-2026-003', 'hsg_33', U_NV1, '2026-12-26', '2027-01-10', 'Làm hồ sơ pháp lý – đấu thầu', 'DANG_MUON'),
+  mkPhieu('pm_4', 'PM-2026-003', 'hsg_34', U_NV1, '2026-12-26', '2027-01-12', 'Làm hồ sơ pháp lý – đấu thầu', 'DANG_MUON'),
+  mkPhieu('pm_5', 'PM-2026-003', 'hsg_35', U_NV1, '2026-12-26', '2027-01-15', 'Làm hồ sơ pháp lý – đấu thầu', 'DANG_MUON'),
+  // PM-2026-004: Đang mượn sắp đến hạn (2 hồ sơ)
+  mkPhieu('pm_6', 'PM-2026-004', 'hsg_36', U_NV2, '2026-12-24', '2027-01-01', 'Đối chiếu kiểm toán', 'DANG_MUON', { hinh_thuc: 'TIN_NHAN_EMAIL' }),
+  mkPhieu('pm_7', 'PM-2026-004', 'hsg_37', U_NV2, '2026-12-24', '2027-01-02', 'Đối chiếu kiểm toán', 'DANG_MUON', { hinh_thuc: 'TIN_NHAN_EMAIL' }),
+  // PM-2026-005: Trả một phần (đã trả 1/3)
+  mkPhieu('pm_8', 'PM-2026-005', 'hsg_5', U_LD, '2026-12-22', '2027-01-12', 'Trình ký', 'DA_TRA', { ngay_tra: '2026-12-28', hinh_thuc: 'LANH_DAO_DUYET' }),
+  mkPhieu('pm_9', 'PM-2026-005', 'hsg_38', U_LD, '2026-12-22', '2027-01-12', 'Trình ký', 'DANG_MUON', { hinh_thuc: 'LANH_DAO_DUYET' }),
+  mkPhieu('pm_10', 'PM-2026-005', 'hsg_39', U_LD, '2026-12-22', '2027-01-12', 'Trình ký', 'DANG_MUON', { hinh_thuc: 'LANH_DAO_DUYET' }),
+  // PM-2026-006: Trả một phần (đã trả 1/2)
+  mkPhieu('pm_11', 'PM-2026-006', 'hsg_6', U_NV3, '2026-12-25', '2027-01-18', 'Đối chiếu kiểm toán', 'DA_TRA', { ngay_tra: '2026-12-29' }),
+  mkPhieu('pm_12', 'PM-2026-006', 'hsg_40', U_NV3, '2026-12-25', '2027-01-18', 'Đối chiếu kiểm toán', 'DANG_MUON'),
+  // PM-2026-007: Đang mượn có người nhận hộ (2 hồ sơ)
+  mkPhieu('pm_13', 'PM-2026-007', 'hsg_41', U_AD, '2026-12-28', '2027-01-20', 'Đối chiếu kiểm toán', 'DANG_MUON', { nguoi_nhan_ho: 'Phạm Văn Dũng (Phòng R&D)' }),
+  mkPhieu('pm_14', 'PM-2026-007', 'hsg_42', U_AD, '2026-12-28', '2027-01-20', 'Đối chiếu kiểm toán', 'DANG_MUON', { nguoi_nhan_ho: 'Phạm Văn Dũng (Phòng R&D)' }),
+  // PM-2026-008: Quá hạn (3 hồ sơ)
+  mkPhieu('pm_15', 'PM-2026-008', 'hsg_43', U_NV3, '2026-12-12', '2026-12-22', 'Làm hồ sơ pháp lý – đấu thầu', 'DANG_MUON'),
+  mkPhieu('pm_16', 'PM-2026-008', 'hsg_44', U_NV3, '2026-12-12', '2026-12-22', 'Làm hồ sơ pháp lý – đấu thầu', 'DANG_MUON'),
+  mkPhieu('pm_17', 'PM-2026-008', 'hsg_45', U_NV3, '2026-12-12', '2026-12-24', 'Làm hồ sơ pháp lý – đấu thầu', 'DANG_MUON'),
+  // PM-2026-009: Quá hạn (đã trả 1/3)
+  mkPhieu('pm_18', 'PM-2026-009', 'hsg_7', U_NV2, '2026-12-15', '2026-12-26', 'Đối chiếu kiểm toán', 'DA_TRA', { ngay_tra: '2026-12-24' }),
+  mkPhieu('pm_19', 'PM-2026-009', 'hsg_46', U_NV2, '2026-12-15', '2026-12-26', 'Đối chiếu kiểm toán', 'DANG_MUON'),
+  mkPhieu('pm_20', 'PM-2026-009', 'hsg_47', U_NV2, '2026-12-15', '2026-12-27', 'Đối chiếu kiểm toán', 'DANG_MUON'),
+  // PM-2026-010: Hoàn tất (2/2)
+  mkPhieu('pm_21', 'PM-2026-010', 'hsg_8', U_NV1, '2026-12-05', '2026-12-15', 'Trình ký', 'DA_TRA', { ngay_tra: '2026-12-14' }),
+  mkPhieu('pm_22', 'PM-2026-010', 'hsg_9', U_NV1, '2026-12-05', '2026-12-15', 'Trình ký', 'DA_TRA', { ngay_tra: '2026-12-14' }),
+  // PM-2026-011: Hoàn tất (3/3)
+  mkPhieu('pm_23', 'PM-2026-011', 'hsg_10', U_NV2, '2026-12-01', '2026-12-10', 'Làm hồ sơ pháp lý – đấu thầu', 'DA_TRA', { ngay_tra: '2026-12-09' }),
+  mkPhieu('pm_24', 'PM-2026-011', 'hsg_11', U_NV2, '2026-12-01', '2026-12-10', 'Làm hồ sơ pháp lý – đấu thầu', 'DA_TRA', { ngay_tra: '2026-12-09' }),
+  mkPhieu('pm_25', 'PM-2026-011', 'hsg_12', U_NV2, '2026-12-01', '2026-12-10', 'Làm hồ sơ pháp lý – đấu thầu', 'DA_TRA', { ngay_tra: '2026-12-09' })
+);
