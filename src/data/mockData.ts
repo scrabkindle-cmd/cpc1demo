@@ -1268,20 +1268,20 @@ const GENERATED_HO_SO_GOC: HoSoGoc[] = Array.from({ length: 50 }, (_, idx) => {
     },
     ban_mems: coBanMem
       ? [
-        {
-          id: `bm_${num}`,
-          ten_file: `${ngayBanHanh.replace(/-/g, '.')}_${soKyHieu.replace(/\//g, '-')}_BanScanGoc.pdf`,
-          ten_goc: `Scan_${ma}.pdf`,
-          loai_mime: 'application/pdf',
-          phien_ban: 'v1.0',
-          loai_ban: 'BAN_SCAN_GOC',
-          la_pdf_a: idx % 6 !== 0,
-          ngay_scan: ngayBanHanh,
-          nguoi_doi_chieu: idx % 2 === 0 ? 'Thúy Hường' : 'Đặng Thu Hà',
-          kich_thuoc: 850000 + idx * 95000,
-          ghi_chu: `Đã đối chiếu đủ ${soTrang} trang bản gốc`,
-        },
-      ]
+          {
+            id: `bm_${num}`,
+            ten_file: `${ngayBanHanh.replace(/-/g, '.')}_${soKyHieu.replace(/\//g, '-')}_BanScanGoc.pdf`,
+            ten_goc: `Scan_${ma}.pdf`,
+            loai_mime: 'application/pdf',
+            phien_ban: 'v1.0',
+            loai_ban: 'BAN_SCAN_GOC',
+            la_pdf_a: idx % 6 !== 0,
+            ngay_scan: ngayBanHanh,
+            nguoi_doi_chieu: idx % 2 === 0 ? 'Thúy Hường' : 'Đặng Thu Hà',
+            kich_thuoc: 850000 + idx * 95000,
+            ghi_chu: `Đã đối chiếu đủ ${soTrang} trang bản gốc`,
+          },
+        ]
       : [],
     ghi_chu: idx % 2 === 0 ? 'Bản gốc có đầy đủ chữ ký sống và dấu đỏ' : 'Đã kiểm đếm đủ trang và phụ lục kèm theo',
     nguoi_tao: 'Thúy Hường',
@@ -1390,16 +1390,16 @@ const mkPhieu = (
   kiem_tra_tra:
     trang_thai === 'DA_TRA' && opts?.ngay_tra
       ? [
-        {
-          id: `kt_${id}`,
-          ngay: opts.ngay_tra,
-          so_luong: { ban_chinh: 1, phu_luc: 1, so_trang: 20 },
-          nguyen_ven: true,
-          dat: true,
-          nguoi_kiem_tra: 'Thúy Hường',
-          ghi_chu: 'Đủ bản gốc, nguyên vẹn',
-        },
-      ]
+          {
+            id: `kt_${id}`,
+            ngay: opts.ngay_tra,
+            so_luong: { ban_chinh: 1, phu_luc: 1, so_trang: 20 },
+            nguyen_ven: true,
+            dat: true,
+            nguoi_kiem_tra: 'Thúy Hường',
+            ghi_chu: 'Đủ bản gốc, nguyên vẹn',
+          },
+        ]
       : [],
   trang_thai,
   ngay_tra_thuc_te: opts?.ngay_tra ?? null,
