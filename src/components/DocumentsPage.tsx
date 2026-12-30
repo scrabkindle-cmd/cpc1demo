@@ -21,6 +21,11 @@ import {
 import { downloadStored } from '../utils/download';
 import { FilePicker } from './FilePicker';
 import { RecipientInput } from './RecipientInput';
+import {
+  TablePaginationFooter,
+  TablePaginationHeader,
+  useTablePagination,
+} from './TablePagination';
 
 // Loại "Công văn đi" và "Công văn" là một khi tìm kiếm
 const tenLoai = (ten: string) => (ten === 'Công văn đi' ? 'Công văn' : ten);
@@ -122,6 +127,8 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
       return nq.split(/\s+/).every((w) => hay.includes(w));
     })
     .sort((a, b) => new Date(b.ngay_tao).getTime() - new Date(a.ngay_tao).getTime());
+
+  const docsPager = useTablePagination(rows, [q, danhMuc, loai, soFilter, from, to, creator, hasFile]);
 
   const latestFile = (id: string) =>
     attachments
@@ -315,9 +322,20 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-              Hiển thị <strong>{rows.length}</strong> văn bản (sắp xếp theo thời gian tạo gần nhất)
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+                Danh sách văn bản
+              </span>
+              <TablePaginationHeader
+                totalItems={docsPager.totalItems}
+                pageSize={docsPager.pageSize}
+                onPageSizeChange={docsPager.setPageSize}
+                currentPage={docsPager.currentPage}
+                totalPages={docsPager.totalPages}
+                onPageChange={docsPager.setCurrentPage}
+                unitLabel="dòng"
+              />
+            </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-ghost" onClick={reset}>Xóa bộ lọc</button>
               {canExport() && (
@@ -353,7 +371,7 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
                   </td>
                 </tr>
               )}
-              {rows.map((v) => {
+              {docsPager.paginatedItems.map((v) => {
                 const f = latestFile(v.id);
                 const cat = getDocCategory(v);
                 return (
@@ -418,6 +436,14 @@ export const DocumentsPage: React.FC<{ onOpenDoc: (id: string) => void }> = ({ o
             </tbody>
           </table>
         </div>
+        <TablePaginationFooter
+          totalItems={docsPager.totalItems}
+          pageSize={docsPager.pageSize}
+          currentPage={docsPager.currentPage}
+          totalPages={docsPager.totalPages}
+          onPageChange={docsPager.setCurrentPage}
+          unitLabel="dòng"
+        />
       </div>
 
       {/* Modal Lưu văn bản nội bộ mới */}

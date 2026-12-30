@@ -45,7 +45,7 @@ import { chuyenTiepChoNhan, khopSoLuong, nguoiDangGiu, phieuDangMo, soLuongText 
 
 // v6: gộp Thông báo vào sổ Công văn đi (5 số trống/ngày), bỏ sổ Thông báo riêng
 const STORAGE_KEY = 'cpc1hn_vanthu_state_v6';
-const MAX_MANUAL_BLANKS = 50;
+const MAX_MANUAL_BLANKS = 5;
 
 interface AppState {
   currentUserId: string | null;
@@ -233,6 +233,7 @@ interface AppContextValue extends AppState {
   setBookStartNumber: (bookId: string, startNum: number) => void;
   createNewYearBooks: (year: number) => number;
   saveDocType: (loai: Partial<LoaiVanBan> & { ten: string; ky_hieu: string }) => void;
+  deleteDocType: (id: string) => { ok: boolean; error?: string };
   toggleDocType: (id: string) => void;
   saveUser: (user: Partial<NguoiDung> & { ten_dang_nhap: string; ho_ten: string; vai_tro: NguoiDung['vai_tro'] }) => void;
   toggleUserActive: (id: string) => void;
@@ -864,7 +865,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, doc: newDoc };
   };
 
-  // Số trống chủ động: người tạo cách thêm thủ công (tối đa 50 số mỗi lần, bắt buộc lý do)
+  // Số trống chủ động: người tạo cách thêm thủ công (tối đa 5 số mỗi lần, bắt buộc lý do)
   const addManualBlanks = (soVbId: string, count: number, lyDo: string) => {
     if (!currentUser || !canManageBlanks()) {
       return { ok: false, error: 'Vai trò của bạn không được cách số trống.' };
@@ -1958,6 +1959,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const deleteDocType = (id: string): { ok: boolean; error?: string } => {
+    if (!currentUser || !canAddDocType()) {
+      const error = 'Bạn không có quyền xóa loại văn bản.';
+      addToast(error, 'error');
+      return { ok: false, error };
+    }
+    const target = state.loaiVbs.find((l) => l.id === id);
+    if (!target) {
+      return { ok: false, error: 'Không tìm thấy loại văn bản.' };
+    }
+    const remainingOutgoing = state.loaiVbs.filter(
+      (l) => l.id !== id && l.dang_dung && l.ky_hieu !== 'ĐẾN'
+    );
+    if (target.ky_hieu !== 'ĐẾN' && remainingOutgoing.length === 0) {
+      const error = 'Cần giữ lại ít nhất 1 loại văn bản đi.';
+      addToast(error, 'error');
+      return { ok: false, error };
+    }
+    setState((prev) => ({
+      ...prev,
+      loaiVbs: prev.loaiVbs.filter((l) => l.id !== id),
+    }));
+    addToast(`Đã xóa loại văn bản "${target.ten}".`, 'success');
+    return { ok: true };
+  };
+
   const toggleDocType = (id: string) => {
     if (!currentUser || !isAdmin()) return;
     setState((prev) => ({
@@ -2187,6 +2214,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBookStartNumber,
         createNewYearBooks,
         saveDocType,
+        deleteDocType,
         toggleDocType,
         saveUser,
         toggleUserActive,

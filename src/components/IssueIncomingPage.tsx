@@ -18,6 +18,11 @@ import {
   IconPlus,
 } from './Icons';
 import { FilePicker } from './FilePicker';
+import {
+  TablePaginationFooter,
+  TablePaginationHeader,
+  useTablePagination,
+} from './TablePagination';
 
 interface Props {
   onNavigate: (tab: ActiveTab) => void;
@@ -78,6 +83,8 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
         .sort((a, b) => b.so - a.so),
     [vanBans, selectedBook]
   );
+
+  const incomingPager = useTablePagination(bookIncomingDocs, [selectedBook?.id]);
 
   const handleAddIncomingBook = () => {
     if (!newBookName.trim()) return;
@@ -499,10 +506,21 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
 
       {/* Danh sách văn bản đến trong sổ đang chọn */}
       <div className="card" style={{ marginTop: 20 }}>
-        <div className="card-header">
-          <h3 className="card-title">
-            Danh sách {selectedBook?.ten} ({bookIncomingDocs.length} văn bản)
-          </h3>
+        <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>
+              Danh sách {selectedBook?.ten}
+            </h3>
+            <TablePaginationHeader
+              totalItems={incomingPager.totalItems}
+              pageSize={incomingPager.pageSize}
+              onPageSizeChange={incomingPager.setPageSize}
+              currentPage={incomingPager.currentPage}
+              totalPages={incomingPager.totalPages}
+              onPageChange={incomingPager.setCurrentPage}
+              unitLabel="văn bản"
+            />
+          </div>
           <button
             type="button"
             className="btn btn-emerald btn-sm"
@@ -534,7 +552,7 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                   </td>
                 </tr>
               )}
-              {bookIncomingDocs.map((v) => (
+              {incomingPager.paginatedItems.map((v) => (
                 <tr key={v.id}>
                   <td className="tabular"><strong style={{ color: '#047857' }}>{padNumber(v.so)}</strong></td>
                   <td className="tabular">{formatDateVN(v.ngay_den)}</td>
@@ -553,6 +571,14 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
             </tbody>
           </table>
         </div>
+        <TablePaginationFooter
+          totalItems={incomingPager.totalItems}
+          pageSize={incomingPager.pageSize}
+          currentPage={incomingPager.currentPage}
+          totalPages={incomingPager.totalPages}
+          onPageChange={incomingPager.setCurrentPage}
+          unitLabel="văn bản"
+        />
       </div>
 
       {/* Modal thêm sổ VB đến (phân quyền Văn thư / Admin) */}

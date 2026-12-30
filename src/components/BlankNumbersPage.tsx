@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { DANH_BA_NGUOI_KY } from '../data/mockData';
 import { useApp } from '../store/AppContext';
 import { exportToExcel, formatDateVN, padNumber } from '../utils/vietnamese';
+import { isSunday } from '../utils/chotNgay';
 import { IconDownload } from './Icons';
 import type { SoTrong } from '../types';
 
@@ -31,7 +32,7 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
   const [mode, setMode] = useState<Mode>(null);
   const empty: FormState = { ngay_vb: config.ngay_he_thong, trich_yeu: '', nguoi_ky: '', noi_nhan: '', ghi_chu: '', ky_hieu: '', ly_do: '' };
   const [form, setForm] = useState<FormState>(empty);
-  const [manualCount, setManualCount] = useState('20');
+  const [manualCount, setManualCount] = useState('5');
   const [error, setError] = useState('');
 
   const book = soVbs.find((s) => s.id === bookId);
@@ -113,11 +114,41 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
           {byDate.length === 0 && <div style={{ color: 'var(--text-muted)' }}>Chưa có số trống nào trong sổ này.</div>}
           {byDate.map(([date, list]) => {
             const dayFree = list.filter((s) => s.trang_thai === 'TRONG').length;
+            const sunday = isSunday(date);
             return (
-              <div key={date} style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'flex', gap: 10, alignItems: 'center' }}>
-                  Ngày {formatDateVN(date)}
-                  <span className="form-hint">còn {dayFree}/{list.length} số trống</span>
+              <div
+                key={date}
+                style={{
+                  marginBottom: 14,
+                  ...(sunday
+                    ? {
+                        background: '#fff1f2',
+                        border: '1px solid #fecdd3',
+                        borderRadius: 8,
+                        padding: '10px 12px',
+                      }
+                    : {}),
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 600,
+                    marginBottom: 6,
+                    display: 'flex',
+                    gap: 10,
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    color: sunday ? '#cf1322' : undefined,
+                  }}
+                >
+                  <span>Ngày {formatDateVN(date)}{sunday ? ' (Chủ nhật)' : ''}</span>
+                  <span className="form-hint" style={sunday ? { color: '#be123c' } : undefined}>
+                    còn {dayFree}/{list.length} số trống
+                  </span>
+                  {sunday && (
+                    <span className="badge badge-rose">Hạn chế lấy số ngày Chủ nhật</span>
+                  )}
                   {canManage && dayFree === 0 && date < config.ngay_he_thong && (
                     <button className="btn btn-secondary btn-sm" onClick={() => open({ kind: 'sub', date })}>Hết số trống — chèn số phụ</button>
                   )}
@@ -125,7 +156,16 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
                 <div className="blank-slot-grid">
                   {list.map((s) =>
                     s.trang_thai === 'TRONG' ? (
-                      <button key={s.id} className="blank-slot" disabled={!canUse} title={s.ly_do || ''} onClick={() => open({ kind: 'blank', slot: s })}>{padNumber(s.so)}</button>
+                      <button
+                        key={s.id}
+                        className="blank-slot"
+                        style={sunday ? { borderColor: '#fda4af', color: '#cf1322', background: '#fff' } : undefined}
+                        disabled={!canUse}
+                        title={s.ly_do || (sunday ? 'Hạn chế lấy số ngày Chủ nhật' : '')}
+                        onClick={() => open({ kind: 'blank', slot: s })}
+                      >
+                        {padNumber(s.so)}
+                      </button>
                     ) : (
                       <span
                         key={s.id}
@@ -152,8 +192,8 @@ export const BlankNumbersPage: React.FC<{ onOpenDoc: (id: string) => void }> = (
               {error && <div className="alert alert-danger" style={{ marginBottom: 12 }}>{error}</div>}
               {mode.kind === 'manual' ? (
                 <div className="form-group">
-                  <label className="form-label">Số lượng số trống (tối đa 50 mỗi lần)</label>
-                  <input className="input" type="number" min={1} max={50} value={manualCount} onChange={(e) => setManualCount(e.target.value)} />
+                  <label className="form-label">Số lượng số trống (tối đa 5 mỗi lần)</label>
+                  <input className="input" type="number" min={1} max={5} value={manualCount} onChange={(e) => setManualCount(e.target.value)} />
                 </div>
               ) : (
                 <>

@@ -71,7 +71,15 @@ function Shell() {
         {tab === 'blank-numbers' && <BlankNumbersPage key={currentUser.id} onOpenDoc={setOpenDocId} />}
         {tab === 'admin' && <AdminPage />}
       </Layout>
-      {openDocId && <DocumentDetailDrawer docId={openDocId} onClose={() => setOpenDocId(null)} onOpenHoSo={openHoSo} onNhapHoSo={nhapHoSo} />}
+      {openDocId && (
+        <DocumentDetailDrawer
+          docId={openDocId}
+          hideOriginalRecord={tab === 'issue-outgoing'}
+          onClose={() => setOpenDocId(null)}
+          onOpenHoSo={openHoSo}
+          onNhapHoSo={nhapHoSo}
+        />
+      )}
       {toastBox}
     </>
   );

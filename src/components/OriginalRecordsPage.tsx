@@ -20,6 +20,11 @@ import { FilePreview } from './FilePreview';
 import { HoSoForm, LoaiBanLabel, type HoSoAction } from './HoSoForms';
 import { IconAlert, IconDownload, IconEye, IconPlus, IconSearch, IconX } from './Icons';
 import { QrCodeCard } from './QrCodeCard';
+import {
+  TablePaginationFooter,
+  TablePaginationHeader,
+  useTablePagination,
+} from './TablePagination';
 
 export interface HoSoTarget {
   hoSoId?: string;
@@ -194,6 +199,8 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
     return phieuWords.every((w) => hay.includes(w));
   });
   const hasPhieuFilter = Boolean(phieuQ || phieuNguoiMuon || phieuTrangThai || phieuNgayMuonTu || phieuNgayMuonDen);
+  const khoPager = useTablePagination(rows, [q, loai, trangThai, ngayBanHanhTu, ngayBanHanhDen, sortBy, sortDir]);
+  const phieuPager = useTablePagination(phieuRows, [phieuQ, phieuNguoiMuon, phieuTrangThai, phieuNgayMuonTu, phieuNgayMuonDen]);
 
   // Máy quét mã QR/mã vạch gõ mã rồi nhấn Enter
   const quet = () => {
@@ -321,7 +328,16 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                 )}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <TablePaginationHeader
+                totalItems={khoPager.totalItems}
+                pageSize={khoPager.pageSize}
+                onPageSizeChange={khoPager.setPageSize}
+                currentPage={khoPager.currentPage}
+                totalPages={khoPager.totalPages}
+                onPageChange={khoPager.setCurrentPage}
+                unitLabel="dòng"
+              />
               <button className="btn btn-secondary" disabled={rows.length === 0} onClick={openExportModal}><IconDownload size={14} /> Xuất Excel</button>
               {canManageHoSoGoc() && <button className="btn btn-primary" onClick={() => setAction({ kind: 'nhap' })}><IconPlus size={14} /> Nhập kho hồ sơ</button>}
             </div>
@@ -353,7 +369,7 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
               </thead>
               <tbody>
                 {rows.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>Không có hồ sơ phù hợp.</td></tr>}
-                {rows.map(({ hs, phieu, tt }) => (
+                {khoPager.paginatedItems.map(({ hs, phieu, tt }) => (
                   <tr key={hs.id} className={tt === 'QUA_HAN_TRA' ? 'row-overdue' : ''} style={{ cursor: 'pointer' }} onClick={() => onTargetChange({ hoSoId: hs.id })}>
                     <td className="tabular" style={{ whiteSpace: 'nowrap' }}><strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>{hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}</td>
                     <td style={{ maxWidth: 320 }}><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
@@ -370,6 +386,14 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
               </tbody>
             </table>
           </div>
+          <TablePaginationFooter
+            totalItems={khoPager.totalItems}
+            pageSize={khoPager.pageSize}
+            currentPage={khoPager.currentPage}
+            totalPages={khoPager.totalPages}
+            onPageChange={khoPager.setCurrentPage}
+            unitLabel="dòng"
+          />
         </div>
       )}
 
@@ -465,6 +489,17 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                 </button>
               )}
             </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <TablePaginationHeader
+                totalItems={phieuPager.totalItems}
+                pageSize={phieuPager.pageSize}
+                onPageSizeChange={phieuPager.setPageSize}
+                currentPage={phieuPager.currentPage}
+                totalPages={phieuPager.totalPages}
+                onPageChange={phieuPager.setCurrentPage}
+                unitLabel="dòng"
+              />
+            </div>
           </div>
           <div className="table-wrap">
             <table className="table">
@@ -488,7 +523,7 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                     </td>
                   </tr>
                 )}
-                {phieuRows.map(({ p, hs }) => {
+                {phieuPager.paginatedItems.map(({ p, hs }) => {
                   const quaHan = p.trang_thai === 'DANG_MUON' && p.han_tra < homNay;
                   return (
                     <tr key={p.id} className={quaHan ? 'row-overdue' : ''} style={{ cursor: 'pointer' }} onClick={() => onTargetChange({ hoSoId: hs.id })}>
@@ -512,6 +547,14 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
               </tbody>
             </table>
           </div>
+          <TablePaginationFooter
+            totalItems={phieuPager.totalItems}
+            pageSize={phieuPager.pageSize}
+            currentPage={phieuPager.currentPage}
+            totalPages={phieuPager.totalPages}
+            onPageChange={phieuPager.setCurrentPage}
+            unitLabel="dòng"
+          />
         </div>
       )}
 

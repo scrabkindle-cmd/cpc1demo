@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DANH_BA_NGUOI_KY } from '../data/mockData';
 import { useApp } from '../store/AppContext';
 import type { ActiveTab, VanBan } from '../types';
@@ -61,6 +61,7 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     updateBlankDate,
     uploadAttachments,
     saveDocType,
+    deleteDocType,
     addToast,
   } = useApp();
 
@@ -71,7 +72,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [nguoiKy, setNguoiKy] = useState('');
   const [noiNhan, setNoiNhan] = useState('');
   const [ghiChu, setGhiChu] = useState('');
-  const [laMat, setLaMat] = useState(false);
   const [choice, setChoice] = useState<string>('AUTO'); // AUTO | <so_trong_id>
   const [kyOverride, setKyOverride] = useState<string | null>(null);
   const [lyDo, setLyDo] = useState('');
@@ -80,16 +80,56 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [issuedDoc, setIssuedDoc] = useState<VanBan | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Cảnh báo khi chọn lấy số vào ngày Chủ nhật
+  const [sundayWarningDate, setSundayWarningDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (ngayVb && isSunday(ngayVb)) {
+      setSundayWarningDate(ngayVb);
+    } else {
+      setSundayWarningDate(null);
+    }
+  }, [ngayVb]);
+
   // Modal thêm số trống thủ công tại danh sách số
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualCount, setManualCount] = useState('5');
   const [manualReason, setManualReason] = useState('');
   const [manualError, setManualError] = useState('');
 
+  // Modal xuất Excel (tùy chọn theo số VB hoặc ngày tháng năm VB)
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportMode, setExportMode] = useState<'NUMBER' | 'DATE'>('DATE');
+  const [exportNumFrom, setExportNumFrom] = useState('');
+  const [exportNumTo, setExportNumTo] = useState('');
+  const [exportModalDateFrom, setExportModalDateFrom] = useState('');
+  const [exportModalDateTo, setExportModalDateTo] = useState('');
+
   // Modal thêm loại văn bản (cho Văn thư / Admin)
   const [showAddTypeModal, setShowAddTypeModal] = useState(false);
   const [newTypeName, setNewTypeName] = useState('');
   const [newTypeCode, setNewTypeCode] = useState('');
+  const [showTypeDropdown, setShowTypeDropdown] = useState(false);
+  const [deletingDocType, setDeletingDocType] = useState<{ id: string; ten: string; ky_hieu: string } | null>(null);
+  const typeDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showTypeDropdown) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (typeDropdownRef.current && !typeDropdownRef.current.contains(e.target as Node)) {
+        setShowTypeDropdown(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowTypeDropdown(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showTypeDropdown]);
 
   // Sửa ngày tháng VB trực tiếp trên bảng danh sách số (chỉ trong khoảng ngày liền kề trước/sau)
   const [editingDateKey, setEditingDateKey] = useState<string | null>(null);
@@ -99,6 +139,28 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [listSearch, setListSearch] = useState('');
   const [exportFromDate, setExportFromDate] = useState('');
   const [exportToDate, setExportToDate] = useState('');
+  const [pageSize, setPageSize] = useState<number | 'ALL'>(50);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showPageSizeMenu, setShowPageSizeMenu] = useState(false);
+  const pageSizeMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showPageSizeMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (pageSizeMenuRef.current && !pageSizeMenuRef.current.contains(e.target as Node)) {
+        setShowPageSizeMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPageSizeMenu(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showPageSizeMenu]);
 
   // Ưu tiên hiển thị các sổ năm mới lên đầu
   const activeOutgoingBooks = useMemo(
@@ -265,6 +327,25 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     });
   })();
 
+  const totalPages = pageSize === 'ALL' ? 1 : Math.max(1, Math.ceil(excelRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows =
+    pageSize === 'ALL'
+      ? excelRows
+      : excelRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedBook?.id, listSearch, exportFromDate, exportToDate, pageSize]);
+
+  const PAGE_SIZE_OPTIONS: Array<{ value: number | 'ALL'; label: string }> = [
+    { value: 50, label: '50 dòng' },
+    { value: 100, label: '100 dòng' },
+    { value: 200, label: '200 dòng' },
+    { value: 500, label: '500 dòng' },
+    { value: 'ALL', label: 'All (Tất cả)' },
+  ];
+
   const latestFile = (docId: string) =>
     attachments
       .filter((a) => a.van_ban_id === docId)
@@ -313,7 +394,7 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       nguoi_ky: nguoiKy,
       noi_nhan: noiNhan.trim() ? [noiNhan.trim()] : [],
       ghi_chu: ghiChu,
-      la_mat: laMat,
+      la_mat: false,
       ky_hieu: kyHieuValue,
       loai_vb_ten: selectedLoai?.ten,
     };
@@ -349,6 +430,33 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     setManualReason('');
   };
 
+  const handleSelectDocType = (loaiId: string) => {
+    setLoaiIdOverride(loaiId);
+    setKyOverride(null);
+    setShowTypeDropdown(false);
+    // Loại có sổ riêng thì vào sổ riêng cùng năm, loại khác (Tờ trình, Giấy mời...) lấy số trong sổ Công văn đi cùng năm
+    const sameYearBooks = activeOutgoingBooks.filter((b) => b.nam === (selectedBook?.nam ?? selectedYear));
+    const so =
+      sameYearBooks.find((b) => b.loai_id === loaiId) ||
+      sameYearBooks.find((b) => b.loai_id === 'loai_cv') ||
+      activeOutgoingBooks.find((b) => b.loai_id === loaiId) ||
+      activeOutgoingBooks.find((b) => b.loai_id === 'loai_cv');
+    if (so && so.id !== selectedBook?.id) {
+      setSoVbId(so.id);
+      setChoice('AUTO');
+    }
+  };
+
+  const handleConfirmDeleteDocType = () => {
+    if (!deletingDocType) return;
+    const res = deleteDocType(deletingDocType.id);
+    if (res.ok && loaiIdOverride === deletingDocType.id) {
+      setLoaiIdOverride(null);
+      setKyOverride(null);
+    }
+    setDeletingDocType(null);
+  };
+
   const handleAddDocType = () => {
     if (!newTypeName.trim() || !newTypeCode.trim()) return;
     saveDocType({ ten: newTypeName.trim(), ky_hieu: newTypeCode.trim(), dang_dung: true });
@@ -357,8 +465,124 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     setShowAddTypeModal(false);
   };
 
-  const handleExportBookByDate = () => {
-    if (!selectedBook) return;
+  const openExportModal = () => {
+    setExportModalDateFrom(exportFromDate);
+    setExportModalDateTo(exportToDate);
+    setExportNumFrom('');
+    setExportNumTo('');
+    setExportMode('DATE');
+    setShowExportModal(true);
+  };
+
+  const exportPreview = useMemo((): { rows: ExcelRow[]; error: string } => {
+    if (!selectedBook) return { rows: [], error: '' };
+    const bookDocs = vanBans.filter((v) => v.so_vb_id === selectedBook.id && canViewDoc(v));
+    const bookBlanks = soTrongs.filter((st) => st.so_vb_id === selectedBook.id && st.trang_thai === 'TRONG');
+
+    if (exportMode === 'NUMBER') {
+      const fromNum = exportNumFrom.trim() ? Number(exportNumFrom) : null;
+      const toNum = exportNumTo.trim() ? Number(exportNumTo) : null;
+      if (fromNum !== null && (Number.isNaN(fromNum) || fromNum < 1)) {
+        return { rows: [], error: 'Số VB bắt đầu không hợp lệ.' };
+      }
+      if (toNum !== null && (Number.isNaN(toNum) || toNum < 1)) {
+        return { rows: [], error: 'Số VB kết thúc không hợp lệ.' };
+      }
+      if (fromNum !== null && toNum !== null && fromNum > toNum) {
+        return { rows: [], error: 'Số VB bắt đầu không được lớn hơn số kết thúc.' };
+      }
+      const docs: ExcelRow[] = bookDocs
+        .filter((v) => {
+          if (fromNum !== null && v.so < fromNum) return false;
+          if (toNum !== null && v.so > toNum) return false;
+          return true;
+        })
+        .map((doc) => ({ kind: 'DOC', so: doc.so, hauTo: doc.hau_to, date: doc.ngay_vb, doc }));
+      const blanks: ExcelRow[] = bookBlanks
+        .filter((st) => {
+          if (fromNum !== null && st.so < fromNum) return false;
+          if (toNum !== null && st.so > toNum) return false;
+          return true;
+        })
+        .map((st) => ({
+          kind: 'BLANK',
+          so: st.so,
+          date: st.ngay_giu,
+          blankId: st.id,
+          lyDo: st.ly_do,
+          nguon: st.nguon,
+        }));
+      const rows = [...docs, ...blanks].sort((a, b) => {
+        const sa = a.kind === 'SUNDAY' ? 0 : a.so;
+        const sb = b.kind === 'SUNDAY' ? 0 : b.so;
+        if (sa !== sb) return sa - sb;
+        const ha = a.kind === 'DOC' ? a.hauTo : '';
+        const hb = b.kind === 'DOC' ? b.hauTo : '';
+        return ha.localeCompare(hb);
+      });
+      return { rows, error: '' };
+    }
+
+    if (exportModalDateFrom && exportModalDateTo && exportModalDateFrom > exportModalDateTo) {
+      return { rows: [], error: 'Từ ngày không được lớn hơn đến ngày.' };
+    }
+    const docs: ExcelRow[] = bookDocs
+      .filter((v) => {
+        if (exportModalDateFrom && v.ngay_vb < exportModalDateFrom) return false;
+        if (exportModalDateTo && v.ngay_vb > exportModalDateTo) return false;
+        return true;
+      })
+      .map((doc) => ({ kind: 'DOC', so: doc.so, hauTo: doc.hau_to, date: doc.ngay_vb, doc }));
+    const blanks: ExcelRow[] = bookBlanks
+      .filter((st) => {
+        if (exportModalDateFrom && st.ngay_giu < exportModalDateFrom) return false;
+        if (exportModalDateTo && st.ngay_giu > exportModalDateTo) return false;
+        return true;
+      })
+      .map((st) => ({
+        kind: 'BLANK',
+        so: st.so,
+        date: st.ngay_giu,
+        blankId: st.id,
+        lyDo: st.ly_do,
+        nguon: st.nguon,
+      }));
+    const allDates = [...bookDocs.map((v) => v.ngay_vb), ...bookBlanks.map((st) => st.ngay_giu)].filter(Boolean);
+    const activeDateSet = new Set(allDates);
+    const sundays: ExcelRow[] = [];
+    if (allDates.length > 0) {
+      const sortedDates = [...allDates].sort();
+      for (const d of listSundaysInRange(sortedDates[0], sortedDates[sortedDates.length - 1])) {
+        if (activeDateSet.has(d)) continue;
+        if (exportModalDateFrom && d < exportModalDateFrom) continue;
+        if (exportModalDateTo && d > exportModalDateTo) continue;
+        sundays.push({ kind: 'SUNDAY', date: d });
+      }
+    }
+    const rows = [...docs, ...blanks, ...sundays].sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      const sa = a.kind === 'SUNDAY' ? 0 : a.so;
+      const sb = b.kind === 'SUNDAY' ? 0 : b.so;
+      if (sa !== sb) return sa - sb;
+      const ha = a.kind === 'DOC' ? a.hauTo : '';
+      const hb = b.kind === 'DOC' ? b.hauTo : '';
+      return ha.localeCompare(hb);
+    });
+    return { rows, error: '' };
+  }, [
+    selectedBook,
+    vanBans,
+    soTrongs,
+    canViewDoc,
+    exportMode,
+    exportNumFrom,
+    exportNumTo,
+    exportModalDateFrom,
+    exportModalDateTo,
+  ]);
+
+  const handleConfirmExportExcel = () => {
+    if (!selectedBook || exportPreview.error || exportPreview.rows.length === 0) return;
     const headers = [
       'STT',
       'Số VB (Số/Năm)',
@@ -373,16 +597,7 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       'Trạng thái',
       'Tên file scan',
     ];
-    // Xuất đầy đủ cả số đã cấp lẫn số trống (và dòng Chủ nhật), xếp theo ngày & số từ nhỏ đến lớn
-    const allRows = [...excelRows].sort((a, b) => {
-      if (a.date !== b.date) return a.date.localeCompare(b.date);
-      const sa = a.kind === 'SUNDAY' ? 0 : a.so;
-      const sb = b.kind === 'SUNDAY' ? 0 : b.so;
-      if (sa !== sb) return sa - sb;
-      const ha = a.kind === 'DOC' ? a.hauTo : '';
-      const hb = b.kind === 'DOC' ? b.hauTo : '';
-      return ha.localeCompare(hb);
-    });
+    const allRows = exportPreview.rows;
     const data = allRows.map((row, idx) => {
       if (row.kind === 'SUNDAY') {
         return [
@@ -432,9 +647,17 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
         latestFile(doc.id)?.ten_file || 'Chưa có scan',
       ];
     });
-    const suffix = exportFromDate || exportToDate ? `${exportFromDate || 'dau'}_${exportToDate || 'nay'}` : config.ngay_he_thong;
+    const suffix =
+      exportMode === 'NUMBER'
+        ? exportNumFrom || exportNumTo
+          ? `so_${exportNumFrom || 'dau'}_${exportNumTo || 'cuoi'}`
+          : config.ngay_he_thong
+        : exportModalDateFrom || exportModalDateTo
+          ? `${exportModalDateFrom || 'dau'}_${exportModalDateTo || 'nay'}`
+          : config.ngay_he_thong;
     exportToExcel(`So_${selectedBook.ten.replace(/\s+/g, '_')}_${suffix}`, selectedBook.ten, headers, data);
-    addToast(`Đã xuất ${allRows.length} dòng (gồm cả số trống) thuộc "${selectedBook.ten}".`, 'success');
+    addToast(`Đã xuất ${allRows.length} dòng thuộc "${selectedBook.ten}".`, 'success');
+    setShowExportModal(false);
   };
 
   const handleReset = () => {
@@ -442,7 +665,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
     setTrichYeu('');
     setNoiNhan('');
     setGhiChu('');
-    setLaMat(false);
     setNgayVb(config.ngay_he_thong);
     setChoice('AUTO');
     setKyOverride(null);
@@ -577,12 +799,8 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 {pickedMode === 'BLANK' && (
                   <span className="badge badge-blue">Còn {freeBlanks.length} số trống trong ngày</span>
                 )}
-                {pickedMode === 'NEW' && (
-                  <span className="badge badge-slate">
-                    {isSunday(ngayVb)
-                      ? 'Chủ nhật — không tự cách số trống'
-                      : `Số kế tiếp · tự cách ${selectedBook?.so_luong_so_trong ?? 3} số trống`}
-                  </span>
+                {pickedMode === 'NEW' && isSunday(ngayVb) && (
+                  <span className="badge badge-slate">Chủ nhật — không tự cách số trống</span>
                 )}
                 {choice !== 'AUTO' && pickedMode === 'BLANK' && freeBlanks[0] && freeBlanks[0].id !== pickedBlank?.id && (
                   <button
@@ -671,32 +889,67 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                   </button>
                 )}
               </label>
-              <select
-                className="select"
-                value={selectedLoai?.id || ''}
-                onChange={(e) => {
-                  const loaiId = e.target.value;
-                  setLoaiIdOverride(loaiId);
-                  setKyOverride(null);
-                  // Loại có sổ riêng thì vào sổ riêng cùng năm, loại khác (Tờ trình, Giấy mời...) lấy số trong sổ Công văn đi cùng năm
-                  const sameYearBooks = activeOutgoingBooks.filter((b) => b.nam === (selectedBook?.nam ?? selectedYear));
-                  const so =
-                    sameYearBooks.find((b) => b.loai_id === loaiId) ||
-                    sameYearBooks.find((b) => b.loai_id === 'loai_cv') ||
-                    activeOutgoingBooks.find((b) => b.loai_id === loaiId) ||
-                    activeOutgoingBooks.find((b) => b.loai_id === 'loai_cv');
-                  if (so && so.id !== selectedBook?.id) {
-                    setSoVbId(so.id);
-                    setChoice('AUTO');
-                  }
-                }}
-              >
-                {activeTypes.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.ten} ({l.ky_hieu})
-                  </option>
-                ))}
-              </select>
+              <div className="doc-type-dropdown" ref={typeDropdownRef}>
+                <button
+                  type="button"
+                  className="select doc-type-trigger"
+                  onClick={() => setShowTypeDropdown((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={showTypeDropdown}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {selectedLoai ? `${selectedLoai.ten} (${selectedLoai.ky_hieu})` : '— Chọn loại văn bản —'}
+                  </span>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ flexShrink: 0, color: '#64748b', transform: showTypeDropdown ? 'rotate(180deg)' : undefined, transition: 'transform 0.15s' }}
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+                {showTypeDropdown && (
+                  <div className="doc-type-menu" role="listbox">
+                    {activeTypes.map((l) => {
+                      const isActive = selectedLoai?.id === l.id;
+                      return (
+                        <div
+                          key={l.id}
+                          role="option"
+                          aria-selected={isActive}
+                          className={`doc-type-option${isActive ? ' active' : ''}`}
+                          onClick={() => handleSelectDocType(l.id)}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {l.ten} ({l.ky_hieu})
+                          </span>
+                          {canAddDocType() && (
+                            <button
+                              type="button"
+                              className="doc-type-delete-btn"
+                              title={`Xóa loại "${l.ten}"`}
+                              aria-label={`Xóa loại ${l.ten}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setShowTypeDropdown(false);
+                                setDeletingDocType(l);
+                              }}
+                            >
+                              <IconX size={13} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="form-group">
@@ -721,7 +974,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
             <div className="form-group">
               <label className="form-label">
                 <span>Ngày tháng VB <span className="req">*</span></span>
-                <span className="form-hint">Mặc định hôm nay, chọn lịch hoặc điền tay</span>
               </label>
               <input
                 type="date"
@@ -813,14 +1065,6 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 placeholder="Ghi chú thêm (nếu có)..."
               />
             </div>
-
-            <div className="form-group full">
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13.5, fontWeight: 500 }}>
-                <input type="checkbox" checked={laMat} onChange={(e) => setLaMat(e.target.checked)} />
-                <IconLock size={15} />
-                Văn bản mật (giới hạn quyền xem)
-              </label>
-            </div>
           </div>
 
           {error && (
@@ -853,10 +1097,82 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       {/* Bảng danh sách số dạng Excel theo ngày & Xuất Sổ Công văn đi / Quyết định */}
       <div className="card">
         <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
-          <h3 className="card-title">
-            Danh sách số: {selectedBook?.ten}
-            <span className="badge badge-slate">{excelRows.length} dòng</span>
-          </h3>
+          <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>
+              Danh sách số: {selectedBook?.ten}
+            </h3>
+            <div className="page-size-dropdown" ref={pageSizeMenuRef}>
+              <button
+                type="button"
+                className="badge badge-slate page-size-trigger"
+                onClick={() => setShowPageSizeMenu((prev) => !prev)}
+                title="Chọn số dòng hiển thị mỗi trang"
+                aria-haspopup="listbox"
+                aria-expanded={showPageSizeMenu}
+              >
+                <span>{excelRows.length} dòng</span>
+                <span style={{ color: '#94a3b8', fontSize: 11 }}>
+                  ({pageSize === 'ALL' ? 'All' : pageSize})
+                </span>
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ transform: showPageSizeMenu ? 'rotate(180deg)' : undefined, transition: 'transform 0.15s' }}
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              {showPageSizeMenu && (
+                <div className="page-size-menu" role="listbox">
+                  {PAGE_SIZE_OPTIONS.map((opt) => (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      role="option"
+                      aria-selected={pageSize === opt.value}
+                      className={`page-size-option${pageSize === opt.value ? ' active' : ''}`}
+                      onClick={() => {
+                        setPageSize(opt.value);
+                        setCurrentPage(1);
+                        setShowPageSizeMenu(false);
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="table-pager" aria-label="Phân trang danh sách số">
+              <button
+                type="button"
+                className="pager-btn"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                title="Trang trước"
+              >
+                ‹
+              </button>
+              <span className="pager-info tabular">
+                Trang {safePage}/{totalPages}
+              </span>
+              <button
+                type="button"
+                className="pager-btn"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                title="Trang sau"
+              >
+                ›
+              </button>
+            </div>
+          </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ position: 'relative' }}>
               <span style={{ position: 'absolute', left: 9, top: 9, color: 'var(--text-muted)' }}>
@@ -899,8 +1215,8 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 <IconBookmark size={14} /> Thêm số trống
               </button>
             )}
-            <button type="button" className="btn btn-emerald btn-sm" onClick={handleExportBookByDate}>
-              <IconDownload size={14} /> Tải sổ theo ngày (Excel)
+            <button type="button" className="btn btn-emerald btn-sm" onClick={openExportModal}>
+              <IconDownload size={14} /> Xuất Excel
             </button>
           </div>
         </div>
@@ -926,7 +1242,7 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                   </td>
                 </tr>
               )}
-              {excelRows.map((row) => {
+              {paginatedRows.map((row) => {
                 if (row.kind === 'SUNDAY') {
                   return (
                     <tr key={`sun:${row.date}`} style={{ background: '#fefce8' }}>
@@ -1114,7 +1430,146 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
             </tbody>
           </table>
         </div>
+        {totalPages > 1 && (
+          <div className="table-footer-pager">
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Hiển thị {(safePage - 1) * (pageSize as number) + 1}–
+              {Math.min(safePage * (pageSize as number), excelRows.length)} / {excelRows.length} dòng
+            </span>
+            <div className="table-pager">
+              <button
+                type="button"
+                className="pager-btn"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                title="Trang trước"
+              >
+                ‹
+              </button>
+              <span className="pager-info tabular">
+                Trang {safePage}/{totalPages}
+              </span>
+              <button
+                type="button"
+                className="pager-btn"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                title="Trang sau"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Modal xuất Excel theo số VB hoặc ngày tháng năm VB */}
+      {showExportModal && (
+        <div className="overlay" onClick={() => setShowExportModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>Xuất Excel — {selectedBook?.ten}</strong>
+            </div>
+            <div className="modal-body">
+              <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13.5, fontWeight: 500 }}>
+                  <input
+                    type="radio"
+                    name="exportMode"
+                    checked={exportMode === 'NUMBER'}
+                    onChange={() => setExportMode('NUMBER')}
+                  />
+                  Theo số VB
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13.5, fontWeight: 500 }}>
+                  <input
+                    type="radio"
+                    name="exportMode"
+                    checked={exportMode === 'DATE'}
+                    onChange={() => setExportMode('DATE')}
+                  />
+                  Theo ngày tháng năm VB
+                </label>
+              </div>
+
+              {exportMode === 'NUMBER' ? (
+                <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="form-group">
+                    <label className="form-label">Từ số VB</label>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input tabular"
+                      value={exportNumFrom}
+                      onChange={(e) => setExportNumFrom(e.target.value)}
+                      placeholder="VD: 1"
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Đến số VB</label>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input tabular"
+                      value={exportNumTo}
+                      onChange={(e) => setExportNumTo(e.target.value)}
+                      placeholder="VD: 200"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="form-group">
+                    <label className="form-label">Từ ngày</label>
+                    <input
+                      type="date"
+                      className="input tabular"
+                      value={exportModalDateFrom}
+                      onChange={(e) => setExportModalDateFrom(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Đến ngày</label>
+                    <input
+                      type="date"
+                      className="input tabular"
+                      value={exportModalDateTo}
+                      onChange={(e) => setExportModalDateTo(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                Để trống cả 2 ô nếu muốn xuất toàn bộ sổ.
+              </p>
+
+              {exportPreview.error ? (
+                <div className="alert alert-danger" style={{ marginTop: 12 }}>
+                  {exportPreview.error}
+                </div>
+              ) : (
+                <div className="alert alert-info" style={{ marginTop: 12 }}>
+                  Tìm thấy <strong>{exportPreview.rows.length}</strong> dòng phù hợp để xuất.
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setShowExportModal(false)}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn btn-emerald"
+                disabled={Boolean(exportPreview.error) || exportPreview.rows.length === 0}
+                onClick={handleConfirmExportExcel}
+              >
+                <IconDownload size={14} /> Xuất Excel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal thêm số trống thủ công */}
       {showManualModal && (
@@ -1126,12 +1581,12 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
             <div className="modal-body">
               {manualError && <div className="alert alert-danger" style={{ marginBottom: 12 }}>{manualError}</div>}
               <div className="form-group">
-                <label className="form-label">Số lượng số trống muốn thêm (1 – 50)</label>
+                <label className="form-label">Số lượng số trống muốn thêm (1 – 5)</label>
                 <input
                   className="input tabular"
                   type="number"
                   min={1}
-                  max={50}
+                  max={5}
                   value={manualCount}
                   onChange={(e) => setManualCount(e.target.value)}
                 />
@@ -1150,6 +1605,34 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
               <button type="button" className="btn btn-ghost" onClick={() => setShowManualModal(false)}>Hủy</button>
               <button type="button" className="btn btn-primary" onClick={handleManualBlanksSubmit}>
                 Xác nhận thêm {manualCount} số
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal xác nhận xóa loại văn bản */}
+      {deletingDocType && (
+        <div className="overlay" onClick={() => setDeletingDocType(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>Xác nhận xóa loại văn bản</strong>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55 }}>
+                Bạn có chắc chắn muốn xóa loại văn bản{' '}
+                <strong>
+                  {deletingDocType.ten} ({deletingDocType.ky_hieu})
+                </strong>{' '}
+                không?
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setDeletingDocType(null)}>
+                Hủy
+              </button>
+              <button type="button" className="btn btn-danger" onClick={handleConfirmDeleteDocType}>
+                Xóa loại VB
               </button>
             </div>
           </div>
@@ -1193,6 +1676,37 @@ export const IssueOutgoingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
               >
                 Thêm loại VB
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Cảnh báo khi chọn ngày Chủ nhật */}
+      {sundayWarningDate && (
+        <div className="overlay" onClick={() => setSundayWarningDate(null)}>
+          <div className="modal" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div
+              className="modal-header"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+            >
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: '#b45309' }}>
+                <IconAlert size={18} />
+                Cảnh báo ngày Chủ nhật
+              </strong>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setSundayWarningDate(null)}
+                title="Đóng cảnh báo và tiếp tục lấy số ngày này"
+                aria-label="Đóng cảnh báo"
+              >
+                <IconX size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6 }}>
+                Ngày <strong>{formatDateVN(sundayWarningDate)}</strong> là <strong>Chủ nhật</strong> (ngày nghỉ).
+                Vui lòng kiểm tra lại ngày tháng văn bản, hoặc bấm dấu <strong>X</strong> để tắt thông báo nếu bạn vẫn muốn lấy số vào ngày này.
+              </p>
             </div>
           </div>
         </div>

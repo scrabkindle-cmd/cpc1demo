@@ -9,10 +9,11 @@ import { FilePreview } from './FilePreview';
 
 export const DocumentDetailDrawer: React.FC<{
   docId: string;
+  hideOriginalRecord?: boolean;
   onClose: () => void;
   onOpenHoSo: (hoSoId: string) => void;
   onNhapHoSo: (docId: string) => void;
-}> = ({ docId, onClose, onOpenHoSo, onNhapHoSo }) => {
+}> = ({ docId, hideOriginalRecord = false, onClose, onOpenHoSo, onNhapHoSo }) => {
   const {
     vanBans, soVbs, attachments, logs, canViewDoc, canEditDoc, canCancelDoc,
     hoSoGocs, canManageHoSoGoc, canViewHoSo, updateDocument, cancelDocument, uploadAttachments, addToast,
@@ -145,7 +146,7 @@ export const DocumentDetailDrawer: React.FC<{
               {row('Lý do', doc.ly_do)}
               {row('Người tạo', doc.nguoi_tao_ten)}
               {row('Ngày tạo', formatDateTimeVN(doc.ngay_tao))}
-              {(hoSo || canManageHoSoGoc()) && doc.trang_thai !== 'DA_HUY' && row('Bản cứng gốc', hoSo ? (
+              {!hideOriginalRecord && (hoSo || canManageHoSoGoc()) && doc.trang_thai !== 'DA_HUY' && row('Bản cứng gốc', hoSo ? (
                 <button className="btn btn-secondary btn-sm" onClick={() => onOpenHoSo(hoSo.id)}>Mở hồ sơ {hoSo.ma_ho_so}</button>
               ) : (
                 <button className="btn btn-secondary btn-sm" onClick={() => onNhapHoSo(doc.id)}>Nhập kho hồ sơ gốc</button>
