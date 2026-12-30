@@ -14,7 +14,6 @@ import {
   IconDownload,
   IconEye,
   IconInbox,
-  IconLock,
   IconPlus,
 } from './Icons';
 import { FilePicker } from './FilePicker';
@@ -59,7 +58,6 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
   const [trichYeu, setTrichYeu] = useState('');
   const [noiNhan, setNoiNhan] = useState('');
   const [ghiChu, setGhiChu] = useState('');
-  const [laMat, setLaMat] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -168,7 +166,7 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
       nguoi_ky: '',
       noi_nhan: noiNhan.trim() ? [noiNhan.trim()] : [],
       ghi_chu: ghiChu,
-      la_mat: laMat,
+      la_mat: false,
       files,
     });
     setSubmitting(false);
@@ -449,27 +447,6 @@ export const IssueIncomingPage: React.FC<Props> = ({ onNavigate, onOpenDoc }) =>
                 onChange={(e) => setGhiChu(e.target.value)}
                 placeholder="Hạn xử lý, yêu cầu đặc biệt..."
               />
-            </div>
-
-            <div className="form-group full">
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  cursor: 'pointer',
-                  fontSize: 13.5,
-                  fontWeight: 500,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={laMat}
-                  onChange={(e) => setLaMat(e.target.checked)}
-                />
-                <IconLock size={15} />
-                Văn bản mật (giới hạn người xem)
-              </label>
             </div>
           </div>
 
