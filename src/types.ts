@@ -186,12 +186,32 @@ export interface LanKiemTraTra {
   ghi_chu: string;
 }
 
+export type HinhThucXacNhanMuon = 'KY_BAN_CUNG' | 'TIN_NHAN_EMAIL' | 'LANH_DAO_DUYET';
+
+export interface TepPhieuMuon {
+  id: string;
+  ten_file: string;
+  loai_mime: string;
+  kich_thuoc: number;
+}
+
+export interface LanGiaHan {
+  id: string;
+  ngay_gia_han: string; // YYYY-MM-DD
+  han_cu: string; // YYYY-MM-DD
+  han_moi: string; // YYYY-MM-DD
+  ly_do: string;
+  nguoi_thuc_hien: string;
+}
+
 export interface PhieuMuonTra {
   id: string;
+  ma_phieu?: string; // VD: PM-2026-001 (các dòng cùng 1 phiếu mượn dùng chung mã phiếu)
   ho_so_id: string;
   nguoi_muon_id: string;
   nguoi_muon: string;
   bo_phan: string;
+  nguoi_nhan_ho?: string;
   ngay_yeu_cau: string; // YYYY-MM-DD
   ngay_lay: string | null; // ngày người mượn xác nhận đã nhận
   han_tra: string; // YYYY-MM-DD
@@ -199,6 +219,10 @@ export interface PhieuMuonTra {
   so_luong_giao: SoLuongHoSo | null; // ghi khi bên giao xác nhận
   tinh_trang_giao: string;
   nguoi_giao_ten: string;
+  nguoi_giao_bo_phan?: string;
+  hinh_thuc_xac_nhan?: HinhThucXacNhanMuon;
+  tep_dinh_kem?: TepPhieuMuon[];
+  lan_gia_han?: LanGiaHan[];
   thoi_gian_xac_nhan_giao: string | null;
   thoi_gian_xac_nhan_nhan: string | null;
   chuoi_chuyen_giao: ChuyenTiepHoSo[];

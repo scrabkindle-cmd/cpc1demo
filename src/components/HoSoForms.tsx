@@ -1,14 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DANH_MUC_LUU_TRU, LOAI_HO_SO_GOC } from '../data/mockData';
 import { useApp } from '../store/AppContext';
-import type { BanMemHoSoGoc, HoSoGoc, PhieuMuonTra, SoLuongHoSo, VanBan, ViTriLuuTru } from '../types';
-import { khopSoLuong, nguoiDangGiu, soLuongText } from '../utils/hoSo';
+import type { BanMemHoSoGoc, HinhThucXacNhanMuon, HoSoGoc, PhieuMuonTra, SoLuongHoSo, VanBan, ViTriLuuTru } from '../types';
+import {
+  HINH_THUC_XAC_NHAN_LABELS,
+  hoSoQuaHanCuaNguoi,
+  khopSoLuong,
+  MUC_DICH_MUON_MAU,
+  nguoiDangGiu,
+  phieuDangMo,
+  sinhMaPhieuMuon,
+  soLuongText,
+  viTriText,
+} from '../utils/hoSo';
+import { formatDateVN, removeDiacritics } from '../utils/vietnamese';
 import { FilePicker } from './FilePicker';
-import { IconPlus, IconX } from './Icons';
+import { IconAlert, IconPlus, IconSearch, IconX } from './Icons';
 
 export type HoSoAction =
   | { kind: 'nhap'; tuVanBan?: VanBan }
   | { kind: 'muon'; hoSo: HoSoGoc }
+  | { kind: 'muon-nhieu'; hoSoIds?: string[]; onSuccess?: () => void }
   | { kind: 'giao'; hoSo: HoSoGoc; phieu: PhieuMuonTra }
   | { kind: 'chuyen'; hoSo: HoSoGoc; phieu: PhieuMuonTra }
   | { kind: 'tra'; hoSo: HoSoGoc; phieu: PhieuMuonTra }
@@ -30,17 +42,18 @@ const FormModal: React.FC<{
   title: string;
   submitText: string;
   danger?: boolean;
+  maxWidth?: number;
   onClose: () => void;
   onSubmit: () => Result | Promise<Result>;
   children: React.ReactNode;
-}> = ({ title, submitText, danger, onClose, onSubmit, children }) => {
+}> = ({ title, submitText, danger, maxWidth = 760, onClose, onSubmit, children }) => {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   return (
     <div className="overlay" style={{ zIndex: 60 }}>
       <form
         className="modal"
-        style={{ maxWidth: 760 }}
+        style={{ maxWidth }}
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
@@ -51,7 +64,12 @@ const FormModal: React.FC<{
           else setError(r.error || 'Không lưu được.');
         }}
       >
-        <div className="modal-header"><strong>{title}</strong></div>
+        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <strong>{title}</strong>
+          <button type="button" className="icon-btn" title="Đóng" onClick={onClose}>
+            <IconX size={16} />
+          </button>
+        </div>
         <div className="modal-body">
           {children}
           {error && <div className="alert alert-danger" style={{ marginTop: 14 }}>{error}</div>}
@@ -381,6 +399,479 @@ const NguoiSelect: React.FC<{ value: string; onChange: (v: string) => void; tru?
   );
 };
 
+const addDaysIso = (isoDate: string, days: number): string => {
+  const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+interface DongTaiLieuMuon {
+  ho_so_id: string;
+  han_tra: string;
+  tinh_trang_giao: string;
+}
+
+const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => void; onClose: () => void }> = ({
+  initialIds = [],
+  onSuccess,
+  onClose,
+}) => {
+  const { hoSoGocs, phieuMuonTras, users, currentUser, config, canViewHoSo, createPhieuMuonNhieu } = useApp();
+  const homNay = config.ngay_he_thong;
+  const hanMacDinh = addDaysIso(homNay, 7);
+
+  const khoKhaDung = hoSoGocs.filter(
+    (hs) => canViewHoSo(hs) && hs.trang_thai === 'DANG_LUU_KHO' && !phieuDangMo(phieuMuonTras, hs.id)
+  );
+
+  const [nguoiMuonId, setNguoiMuonId] = useState('');
+  const [nguoiNhanHo, setNguoiNhanHo] = useState('');
+  const [ngayMuon, setNgayMuon] = useState(homNay);
+  const [hanTraChung, setHanTraChung] = useState(hanMacDinh);
+  const [mucDichChon, setMucDichChon] = useState<string>(MUC_DICH_MUON_MAU[0]);
+  const [mucDichKhac, setMucDichKhac] = useState('');
+  const [hinhThuc, setHinhThuc] = useState<HinhThucXacNhanMuon>('KY_BAN_CUNG');
+  const [files, setFiles] = useState<File[]>([]);
+  const [scanQ, setScanQ] = useState('');
+  const [scanNotice, setScanNotice] = useState('');
+
+  const [dongList, setDongList] = useState<DongTaiLieuMuon[]>(() => {
+    const uniqueIds = [...new Set(initialIds)];
+    return uniqueIds
+      .map((id) => khoKhaDung.find((h) => h.id === id))
+      .filter((h): h is HoSoGoc => Boolean(h))
+      .map((hs) => ({
+        ho_so_id: hs.id,
+        han_tra: hs.la_mat ? addDaysIso(homNay, 5) : hanMacDinh,
+        tinh_trang_giao: hs.la_mat ? 'Bản gốc, niêm phong/bìa nguyên vẹn' : 'Bản gốc, đủ trang',
+      }));
+  });
+
+  const maPhieuDuKien = sinhMaPhieuMuon(phieuMuonTras, ngayMuon);
+  const nguoiMuonObj = users.find((u) => u.id === nguoiMuonId);
+  const quaHanCuaNguoi = hoSoQuaHanCuaNguoi(phieuMuonTras, hoSoGocs, nguoiMuonId, homNay);
+
+  const selectedIdSet = new Set(dongList.map((d) => d.ho_so_id));
+  const coHoSoMat = dongList.some((d) => hoSoGocs.find((h) => h.id === d.ho_so_id)?.la_mat);
+
+  // Tự động gợi ý chuyển sang "Lãnh đạo đã duyệt" nếu danh sách có hồ sơ Mật
+  useEffect(() => {
+    if (coHoSoMat && hinhThuc !== 'LANH_DAO_DUYET') {
+      setHinhThuc('LANH_DAO_DUYET');
+    }
+  }, [coHoSoMat]);
+
+  const handleChangeHanTraChung = (nextHan: string) => {
+    setHanTraChung(nextHan);
+    if (!nextHan) return;
+    setDongList((prev) => prev.map((d) => ({ ...d, han_tra: nextHan })));
+  };
+
+  const themHoSo = (hs: HoSoGoc) => {
+    if (selectedIdSet.has(hs.id)) {
+      setScanNotice(`Hồ sơ ${hs.ma_ho_so} đã có trong phiếu.`);
+      return;
+    }
+    setDongList((prev) => [
+      ...prev,
+      {
+        ho_so_id: hs.id,
+        han_tra: hanTraChung || addDaysIso(ngayMuon, 7),
+        tinh_trang_giao: hs.la_mat ? 'Bản gốc, niêm phong/bìa nguyên vẹn' : 'Bản gốc, đủ trang',
+      },
+    ]);
+    setScanQ('');
+    setScanNotice('');
+  };
+
+  const goiY = (() => {
+    const qNorm = removeDiacritics(scanQ);
+    const chuaChon = khoKhaDung.filter((h) => !selectedIdSet.has(h.id));
+    if (!qNorm) return chuaChon;
+    const words = qNorm.split(/\s+/).filter(Boolean);
+    return chuaChon.filter((h) => {
+      const hay = removeDiacritics(`${h.ma_ho_so} ${h.so_ky_hieu_goc} ${h.ten_ho_so} ${h.loai_ho_so}`);
+      return words.every((w) => hay.includes(w));
+    });
+  })();
+
+  const handleScanEnter = () => {
+    const raw = scanQ.trim().toUpperCase();
+    if (!raw) return;
+    const exact = khoKhaDung.find((h) => h.ma_ho_so.toUpperCase() === raw);
+    if (exact) {
+      themHoSo(exact);
+      return;
+    }
+    const existingAny = hoSoGocs.find((h) => h.ma_ho_so.toUpperCase() === raw);
+    if (existingAny) {
+      setScanNotice(`Hồ sơ ${existingAny.ma_ho_so} hiện không ở trạng thái Đang lưu kho nên không thể thêm.`);
+      return;
+    }
+    if (goiY.length === 1) {
+      themHoSo(goiY[0]);
+      return;
+    }
+    setScanNotice(`Không tìm thấy hồ sơ đang lưu kho khớp "${scanQ.trim()}".`);
+  };
+
+  const mucDichCuoi = mucDichChon === 'Khác' ? mucDichKhac.trim() : mucDichChon;
+
+  return (
+    <FormModal
+      title="Lập phiếu mượn hồ sơ gốc"
+      submitText={`Lưu & Xuất phiếu${dongList.length > 0 ? ` (${dongList.length} hồ sơ)` : ''}`}
+      maxWidth={960}
+      onClose={onClose}
+      onSubmit={async () => {
+        const res = await createPhieuMuonNhieu({
+          nguoi_muon_id: nguoiMuonId,
+          nguoi_nhan_ho: nguoiNhanHo,
+          ngay_muon: ngayMuon,
+          muc_dich: mucDichCuoi,
+          hinh_thuc_xac_nhan: hinhThuc,
+          items: dongList,
+          files,
+        });
+        if (res.ok) onSuccess?.();
+        return res;
+      }}
+    >
+      {/* Số phiếu mượn tự động sinh */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '10px 14px',
+          marginBottom: 14,
+          borderRadius: 10,
+          background: '#eff6ff',
+          border: '1px solid #bfdbfe',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: '#1e40af' }}>Số phiếu mượn (tự động sinh)</div>
+          <div style={{ fontSize: 11.5, color: '#3b82f6' }}>1 phiếu có thể xuất cùng lúc nhiều hồ sơ gốc</div>
+        </div>
+        <strong className="tabular" style={{ fontSize: 17, color: '#1d4ed8', letterSpacing: '0.02em' }}>
+          {maPhieuDuKien}
+        </strong>
+      </div>
+
+      {/* KHỐI A: Thông tin chung của phiếu */}
+      <div className="section-title" style={{ marginTop: 4 }}>Khối A: Thông tin chung của phiếu</div>
+      <div className="form-grid">
+        <Field label="Người mượn" req>
+          <NguoiSelect value={nguoiMuonId} onChange={setNguoiMuonId} />
+        </Field>
+        <Field label="Bộ phận">
+          <input
+            className="input"
+            readOnly
+            disabled
+            value={nguoiMuonObj ? nguoiMuonObj.phong_ban : ''}
+            placeholder="Tự điền theo người mượn"
+          />
+        </Field>
+        <Field label="Người nhận hộ (nếu có)">
+          <input
+            className="input"
+            value={nguoiNhanHo}
+            onChange={(e) => setNguoiNhanHo(e.target.value)}
+            placeholder="Nhập họ tên người nhận thay (nếu có)..."
+          />
+        </Field>
+        <Field label="Người giao">
+          <input
+            className="input"
+            readOnly
+            disabled
+            value={currentUser ? `${currentUser.ho_ten} – ${currentUser.phong_ban}` : ''}
+          />
+        </Field>
+        <Field label="Ngày mượn" req>
+          <input
+            type="date"
+            className="input tabular"
+            required
+            value={ngayMuon}
+            onChange={(e) => setNgayMuon(e.target.value)}
+          />
+        </Field>
+        <Field label="Hạn trả dự kiến chung" req hint="Áp dụng cho các dòng bên dưới, vẫn sửa riêng từng dòng được">
+          <input
+            type="date"
+            className="input tabular"
+            required
+            min={ngayMuon}
+            value={hanTraChung}
+            onChange={(e) => handleChangeHanTraChung(e.target.value)}
+          />
+        </Field>
+        <Field label="Mục đích mượn" req full={mucDichChon !== 'Khác'}>
+          <select className="select" required value={mucDichChon} onChange={(e) => setMucDichChon(e.target.value)}>
+            {MUC_DICH_MUON_MAU.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+        </Field>
+        {mucDichChon === 'Khác' && (
+          <Field label="Chi tiết mục đích mượn" req>
+            <input
+              className="input"
+              required
+              value={mucDichKhac}
+              onChange={(e) => setMucDichKhac(e.target.value)}
+              placeholder="Nhập mục đích mượn cụ thể..."
+            />
+          </Field>
+        )}
+      </div>
+
+      {/* Cảnh báo quá hạn ngay trên form tạo phiếu */}
+      {quaHanCuaNguoi.length > 0 && nguoiMuonObj && (
+        <div className="alert alert-danger" style={{ marginTop: 12 }}>
+          <IconAlert size={18} />
+          <div>
+            <strong>Cảnh báo quá hạn:</strong> {nguoiMuonObj.ho_ten} hiện có{' '}
+            <strong>{quaHanCuaNguoi.length}</strong> hồ sơ chưa trả quá hạn:
+            <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+              {quaHanCuaNguoi.map(({ phieu, hoSo, soNgayQuaHan, dangGiu }) => (
+                <li key={phieu.id}>
+                  <strong>{hoSo.ma_ho_so}</strong> ({hoSo.so_ky_hieu_goc}) — quá hạn{' '}
+                  <strong>{soNgayQuaHan} ngày</strong> (hạn trả {formatDateVN(phieu.han_tra)}
+                  {!dangGiu ? `, hiện chuyển tiếp cho ${nguoiDangGiu(phieu).ten}` : ''})
+                </li>
+              ))}
+            </ul>
+            <div className="form-hint" style={{ color: '#9f1239', marginTop: 4 }}>
+              Văn thư lưu ý nhắc thu hồi hồ sơ quá hạn trước khi tiếp tục xuất bản cứng mới.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* KHỐI B: Danh sách tài liệu mượn trong phiếu */}
+      <div className="section-title" style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>Khối B: Danh sách tài liệu mượn trong phiếu ({dongList.length} hồ sơ)</span>
+      </div>
+
+      <div style={{ marginBottom: 10 }}>
+        <div style={{ position: 'relative' }}>
+          <span style={{ position: 'absolute', left: 10, top: 8, color: 'var(--text-muted)' }}>
+            <IconSearch size={15} />
+          </span>
+          <input
+            className="input"
+            style={{ paddingLeft: 32 }}
+            placeholder="Quét mã QR / Tìm thêm mã hồ sơ đang lưu kho (VD: C001, C004) rồi nhấn Enter hoặc chọn bên dưới..."
+            value={scanQ}
+            onChange={(e) => { setScanQ(e.target.value); setScanNotice(''); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleScanEnter();
+              }
+            }}
+          />
+        </div>
+        {scanNotice && <div className="form-hint" style={{ color: '#cf1322', marginTop: 4 }}>{scanNotice}</div>}
+
+        {goiY.length > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 6,
+              marginTop: 8,
+              alignItems: 'center',
+            }}
+          >
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Chọn nhanh hồ sơ đang lưu kho:</span>
+            {goiY.slice(0, 6).map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: 12, height: 28, padding: '0 8px' }}
+                onClick={() => themHoSo(h)}
+                title={`${h.so_ky_hieu_goc} — ${h.ten_ho_so}`}
+              >
+                <IconPlus size={12} /> <strong>{h.ma_ho_so}</strong>
+                {h.la_mat && <span className="badge badge-rose" style={{ marginLeft: 4, fontSize: 10, padding: '1px 5px' }}>Mật</span>}
+                <span style={{ color: 'var(--text-secondary)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {h.so_ky_hieu_goc}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 8 }}>
+        <table className="table" style={{ fontSize: 13 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 44, textAlign: 'center' }}>STT</th>
+              <th style={{ width: 82, whiteSpace: 'nowrap' }}>Mã hồ sơ</th>
+              <th>Số ký hiệu / Tên hồ sơ</th>
+              <th style={{ width: 68, textAlign: 'center' }}>Nhãn</th>
+              <th style={{ width: 146 }}>Hạn trả</th>
+              <th style={{ width: 220 }}>Tình trạng bàn giao</th>
+              <th style={{ width: 52, textAlign: 'center' }}>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dongList.length === 0 && (
+              <tr>
+                <td colSpan={7} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+                  Chưa có hồ sơ nào trong phiếu. Quét mã QR hoặc chọn nhanh hồ sơ đang lưu kho ở trên.
+                </td>
+              </tr>
+            )}
+            {dongList.map((dong, idx) => {
+              const hs = hoSoGocs.find((h) => h.id === dong.ho_so_id);
+              if (!hs) return null;
+              return (
+                <tr key={dong.ho_so_id}>
+                  <td style={{ textAlign: 'center' }} className="tabular">{idx + 1}</td>
+                  <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
+                    <strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>
+                  </td>
+                  <td>
+                    <div><strong>{hs.so_ky_hieu_goc}</strong> – {hs.ten_ho_so}</div>
+                    <div className="form-hint">Vị trí: {viTriText(hs.vi_tri)}</div>
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    {hs.la_mat ? <span className="badge badge-rose">Mật</span> : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                  </td>
+                  <td>
+                    <input
+                      type="date"
+                      className="input tabular"
+                      style={{ height: 32, fontSize: 12.5, padding: '0 8px' }}
+                      required
+                      min={ngayMuon}
+                      value={dong.han_tra}
+                      onChange={(e) =>
+                        setDongList((prev) =>
+                          prev.map((item) =>
+                            item.ho_so_id === dong.ho_so_id ? { ...item, han_tra: e.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                  </td>
+                  <td>
+                    <input
+                      className="input"
+                      style={{ height: 32, fontSize: 12.5, padding: '0 8px' }}
+                      required
+                      value={dong.tinh_trang_giao}
+                      onChange={(e) =>
+                        setDongList((prev) =>
+                          prev.map((item) =>
+                            item.ho_so_id === dong.ho_so_id ? { ...item, tinh_trang_giao: e.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      title="Xóa khỏi phiếu"
+                      aria-label={`Xóa ${hs.ma_ho_so}`}
+                      onClick={() => setDongList((prev) => prev.filter((item) => item.ho_so_id !== dong.ho_so_id))}
+                    >
+                      <IconX size={14} />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* KHỐI C: Xác nhận bàn giao */}
+      <div className="section-title" style={{ marginTop: 18 }}>Khối C: Xác nhận bàn giao</div>
+      {coHoSoMat && (
+        <div className="alert alert-warning" style={{ marginBottom: 10 }}>
+          <IconAlert size={16} />
+          <div>
+            Phiếu có <strong>hồ sơ Mật</strong>: Văn thư cần trình Ban lãnh đạo phê duyệt trước khi xuất bản cứng và bắt buộc chọn{' '}
+            <strong>"Lãnh đạo đã duyệt"</strong>.
+          </div>
+        </div>
+      )}
+
+      <div className="form-group">
+        <span className="form-label">
+          <span>Hình thức xác nhận người nhận<span className="req">*</span></span>
+        </span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+          {(['KY_BAN_CUNG', 'TIN_NHAN_EMAIL', 'LANH_DAO_DUYET'] as HinhThucXacNhanMuon[]).map((k) => {
+            const active = hinhThuc === k;
+            const disabled = coHoSoMat && k !== 'LANH_DAO_DUYET';
+            return (
+              <label
+                key={k}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '9px 12px',
+                  borderRadius: 8,
+                  border: `1.5px solid ${active ? 'var(--primary)' : 'var(--border)'}`,
+                  background: active ? '#eff6ff' : disabled ? '#f8fafc' : '#fff',
+                  color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
+                  cursor: disabled ? 'not-allowed' : 'pointer',
+                  fontSize: 13,
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                <input
+                  type="radio"
+                  name="hinh_thuc_xac_nhan"
+                  checked={active}
+                  disabled={disabled}
+                  onChange={() => setHinhThuc(k)}
+                />
+                <span>
+                  {HINH_THUC_XAC_NHAN_LABELS[k]}
+                  {k === 'LANH_DAO_DUYET' && (
+                    <span className="form-hint" style={{ display: 'block', marginTop: 1 }}>
+                      {coHoSoMat ? 'Bắt buộc (có hồ sơ Mật)' : 'Bắt buộc nếu có hồ sơ Mật'}
+                    </span>
+                  )}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <span className="form-label" style={{ display: 'block', marginBottom: 6 }}>
+          File/ảnh đính kèm (tùy chọn)
+        </span>
+        <FilePicker
+          files={files}
+          onChange={setFiles}
+          title="Tải ảnh phiếu đã ký nhận hoặc ảnh chụp biên bản bàn giao"
+          hint="Lưu vết đối chiếu sau này (PDF, JPG, PNG, tối đa 50 MB)"
+        />
+      </div>
+    </FormModal>
+  );
+};
+
 const MuonForm: React.FC<{ hoSo: HoSoGoc; onClose: () => void }> = ({ hoSo, onClose }) => {
   const { createPhieuMuon, canManageHoSoGoc, currentUser, config } = useApp();
   const [nguoi, setNguoi] = useState(canManageHoSoGoc() ? '' : currentUser!.id);
@@ -531,6 +1022,7 @@ export const HoSoForm: React.FC<{ action: HoSoAction; onClose: () => void }> = (
   switch (a.kind) {
     case 'nhap': return <NhapForm tuVanBan={a.tuVanBan} onClose={onClose} />;
     case 'muon': return <MuonForm hoSo={a.hoSo} onClose={onClose} />;
+    case 'muon-nhieu': return <PhieuMuonNhieuForm initialIds={a.hoSoIds} onSuccess={a.onSuccess} onClose={onClose} />;
     case 'giao': return <GiaoForm hoSo={a.hoSo} phieu={a.phieu} onClose={onClose} />;
     case 'chuyen': return <ChuyenForm hoSo={a.hoSo} phieu={a.phieu} onClose={onClose} />;
     case 'tra': return <TraForm hoSo={a.hoSo} phieu={a.phieu} onClose={onClose} />;

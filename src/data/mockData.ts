@@ -1074,6 +1074,7 @@ export const INITIAL_HO_SO_GOC: HoSoGoc[] = [
 export const INITIAL_PHIEU_MUON_TRA: PhieuMuonTra[] = [
   {
     id: 'pm_1',
+    ma_phieu: 'PM-2026-001',
     ho_so_id: 'hsg_2',
     nguoi_muon_id: 'u_nhanvien',
     nguoi_muon: 'Trần Thị B',
@@ -1085,6 +1086,8 @@ export const INITIAL_PHIEU_MUON_TRA: PhieuMuonTra[] = [
     so_luong_giao: { ban_chinh: 1, phu_luc: 1, so_trang: 30 },
     tinh_trang_giao: 'Nguyên vẹn, đủ dấu đỏ',
     nguoi_giao_ten: 'Thúy Hường',
+    nguoi_giao_bo_phan: 'Phòng Tổ chức - Hành chính',
+    hinh_thuc_xac_nhan: 'KY_BAN_CUNG',
     thoi_gian_xac_nhan_giao: '2026-12-20T09:15:00+07:00',
     thoi_gian_xac_nhan_nhan: '2026-12-20T09:20:00+07:00',
     chuoi_chuyen_giao: [],
@@ -1094,6 +1097,7 @@ export const INITIAL_PHIEU_MUON_TRA: PhieuMuonTra[] = [
   },
   {
     id: 'pm_2',
+    ma_phieu: 'PM-2026-002',
     ho_so_id: 'hsg_3',
     nguoi_muon_id: 'u_nv2',
     nguoi_muon: 'Lê Minh Anh',
@@ -1105,6 +1109,8 @@ export const INITIAL_PHIEU_MUON_TRA: PhieuMuonTra[] = [
     so_luong_giao: { ban_chinh: 1, phu_luc: 1, so_trang: 42 },
     tinh_trang_giao: 'Nguyên vẹn, có bìa cứng bảo vệ',
     nguoi_giao_ten: 'Thúy Hường',
+    nguoi_giao_bo_phan: 'Phòng Tổ chức - Hành chính',
+    hinh_thuc_xac_nhan: 'KY_BAN_CUNG',
     thoi_gian_xac_nhan_giao: '2026-12-10T08:30:00+07:00',
     thoi_gian_xac_nhan_nhan: '2026-12-10T08:35:00+07:00',
     chuoi_chuyen_giao: [

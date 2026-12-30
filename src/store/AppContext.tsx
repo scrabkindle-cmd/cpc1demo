@@ -17,6 +17,7 @@ import {
 import type {
   BanMemHoSoGoc,
   CauHinhHeThong,
+  HinhThucXacNhanMuon,
   HoSoGoc,
   LoaiVanBan,
   NguoiDung,
@@ -25,6 +26,7 @@ import type {
   SoTrong,
   SoVanBan,
   TepDinhKem,
+  TepPhieuMuon,
   ThongBao,
   VanBan,
   SoLuongHoSo,
@@ -41,7 +43,7 @@ import {
 } from '../utils/vietnamese';
 import { blankCountForSkippedDay, chotTheoNgay, homNayThuc, isSunday, listSkippedDays, soGocChoNgay, soNamMoiConThieu } from '../utils/chotNgay';
 import { checkFile, clearFiles, isPdfA, saveFile } from '../utils/files';
-import { chuyenTiepChoNhan, khopSoLuong, nguoiDangGiu, phieuDangMo, soLuongText } from '../utils/hoSo';
+import { chuyenTiepChoNhan, HINH_THUC_XAC_NHAN_LABELS, khopSoLuong, nguoiDangGiu, phieuDangMo, sinhMaPhieuMuon, soLuongText } from '../utils/hoSo';
 
 // v6: gộp Thông báo vào sổ Công văn đi (5 số trống/ngày), bỏ sổ Thông báo riêng
 const STORAGE_KEY = 'cpc1hn_vanthu_state_v6';
@@ -122,6 +124,22 @@ export interface CreatePhieuMuonInput {
   nguoi_muon_id: string;
   han_tra: string;
   muc_dich: string;
+}
+
+export interface CreatePhieuMuonNhieuItem {
+  ho_so_id: string;
+  han_tra: string;
+  tinh_trang_giao: string;
+}
+
+export interface CreatePhieuMuonNhieuInput {
+  nguoi_muon_id: string;
+  nguoi_nhan_ho?: string;
+  ngay_muon: string;
+  muc_dich: string;
+  hinh_thuc_xac_nhan: HinhThucXacNhanMuon;
+  items: CreatePhieuMuonNhieuItem[];
+  files?: File[];
 }
 
 export interface ReturnHoSoInput {
@@ -213,6 +231,9 @@ interface AppContextValue extends AppState {
   capNhatViTri: (hoSoId: string, viTri: ViTriLuuTru) => KetQua;
   doiTrangThaiHoSo: (hoSoId: string, trangThai: Exclude<TrangThaiLuuHoSo, 'DANG_CHO_MUON'>, lyDo: string) => KetQua;
   createPhieuMuon: (input: CreatePhieuMuonInput) => KetQua;
+  createPhieuMuonNhieu: (input: CreatePhieuMuonNhieuInput) => Promise<{ ok: boolean; ma_phieu?: string; error?: string }>;
+  traNhanhHoSo: (phieuId: string, nguyenVen: boolean, ghiChu: string) => KetQua;
+  giaHanPhieuMuon: (phieuIds: string[], hanMoi: string, lyDo: string) => KetQua;
   huyPhieuMuon: (phieuId: string) => KetQua;
   xacNhanGiao: (phieuId: string, soLuong: SoLuongHoSo, tinhTrang: string) => KetQua;
   xacNhanNhan: (phieuId: string) => KetQua;
@@ -293,11 +314,18 @@ function parseState(raw: string | null): AppState {
       const m = h.ma_ho_so.match(/^HSG-\d{4}-(\d+)$/i);
       return m ? { ...h, ma_ho_so: `C${String(Number(m[1])).padStart(3, '0')}` } : h;
     });
+    const rawPhieus = Array.isArray(parsed.phieuMuonTras) ? parsed.phieuMuonTras : base.phieuMuonTras;
+    const normalizedPhieus = rawPhieus.map((p, idx) => {
+      if (p.ma_phieu) return p;
+      const nam = (p.ngay_lay || p.ngay_yeu_cau || '2026').slice(0, 4);
+      return { ...p, ma_phieu: `PM-${nam}-${String(idx + 1).padStart(3, '0')}` };
+    });
     return {
       ...base,
       ...parsed,
       soVbs: normalizedBooks,
       hoSoGocs: normalizedHoSos,
+      phieuMuonTras: normalizedPhieus,
       danhMucTuTao: Array.isArray(parsed.danhMucTuTao) ? parsed.danhMucTuTao : [],
       loaiHoSoTuTao: Array.isArray(parsed.loaiHoSoTuTao) ? parsed.loaiHoSoTuTao : [],
       loaiHoSoAn: Array.isArray(parsed.loaiHoSoAn) ? parsed.loaiHoSoAn : [],
@@ -1535,6 +1563,199 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  // Lập 1 phiếu mượn cho nhiều hồ sơ gốc và xuất bản cứng ngay (Văn thư thao tác thay vì nhân viên đăng nhập)
+  const createPhieuMuonNhieu = async (input: CreatePhieuMuonNhieuInput) => {
+    if (!currentUser || !canManageHoSoGoc()) return loi('Chỉ Văn thư hoặc Admin được lập và xuất phiếu mượn.');
+    if (!input.items || input.items.length === 0) return loi('Vui lòng chọn ít nhất 1 hồ sơ gốc.');
+    const nguoiMuon = state.users.find((u) => u.id === input.nguoi_muon_id && u.dang_hoat_dong);
+    if (!nguoiMuon) return loi('Vui lòng chọn người mượn.');
+    if (!input.ngay_muon) return loi('Vui lòng chọn ngày mượn.');
+    if (!input.muc_dich.trim()) return loi('Vui lòng chọn hoặc nhập mục đích mượn.');
+
+    const seen = new Set<string>();
+    const resolved: { hs: HoSoGoc; han_tra: string; tinh_trang_giao: string }[] = [];
+    for (const item of input.items) {
+      if (seen.has(item.ho_so_id)) continue;
+      seen.add(item.ho_so_id);
+      const hs = state.hoSoGocs.find((h) => h.id === item.ho_so_id);
+      if (!hs || !canViewHoSo(hs)) return loi('Không tìm thấy một hồ sơ trong danh sách.');
+      if (hs.trang_thai !== 'DANG_LUU_KHO' || phieuDangMo(state.phieuMuonTras, hs.id)) {
+        return loi(`Hồ sơ ${hs.ma_ho_so} hiện không ở trạng thái Đang lưu kho.`);
+      }
+      if (!item.han_tra || item.han_tra < input.ngay_muon) {
+        return loi(`Hạn trả của hồ sơ ${hs.ma_ho_so} phải từ ngày mượn trở đi.`);
+      }
+      resolved.push({
+        hs,
+        han_tra: item.han_tra,
+        tinh_trang_giao: item.tinh_trang_giao.trim() || (hs.la_mat ? 'Bản gốc, niêm phong/bìa nguyên vẹn' : 'Bản gốc, đủ trang'),
+      });
+    }
+
+    const coMat = resolved.some((r) => r.hs.la_mat);
+    if (coMat && input.hinh_thuc_xac_nhan !== 'LANH_DAO_DUYET') {
+      return loi('Phiếu có hồ sơ Mật: bắt buộc chọn xác nhận "Lãnh đạo đã duyệt".');
+    }
+
+    const files = input.files ?? [];
+    for (const f of files) {
+      const err = checkFile(f);
+      if (err) return loi(err);
+    }
+
+    const tepDinhKem: TepPhieuMuon[] = [];
+    try {
+      for (const f of files) {
+        const id = generateId('tpm');
+        await saveFile(id, f);
+        tepDinhKem.push({ id, ten_file: f.name, loai_mime: f.type || 'application/octet-stream', kich_thuoc: f.size });
+      }
+    } catch {
+      return loi('Trình duyệt không lưu được file/ảnh đính kèm.');
+    }
+
+    const maPhieu = sinhMaPhieuMuon(latest.current.phieuMuonTras, input.ngay_muon);
+    const now = nowIso();
+    const newPhieus: PhieuMuonTra[] = resolved.map(({ hs, han_tra, tinh_trang_giao }) => ({
+      id: generateId('pm'),
+      ma_phieu: maPhieu,
+      ho_so_id: hs.id,
+      nguoi_muon_id: nguoiMuon.id,
+      nguoi_muon: nguoiMuon.ho_ten,
+      bo_phan: nguoiMuon.phong_ban,
+      nguoi_nhan_ho: input.nguoi_nhan_ho?.trim() || undefined,
+      ngay_yeu_cau: input.ngay_muon,
+      ngay_lay: input.ngay_muon,
+      han_tra,
+      muc_dich: input.muc_dich.trim(),
+      so_luong_giao: hs.so_luong,
+      tinh_trang_giao,
+      nguoi_giao_ten: currentUser.ho_ten,
+      nguoi_giao_bo_phan: currentUser.phong_ban,
+      hinh_thuc_xac_nhan: input.hinh_thuc_xac_nhan,
+      tep_dinh_kem: tepDinhKem.length > 0 ? tepDinhKem : undefined,
+      lan_gia_han: [],
+      thoi_gian_xac_nhan_giao: now,
+      thoi_gian_xac_nhan_nhan: now,
+      chuoi_chuyen_giao: [],
+      kiem_tra_tra: [],
+      trang_thai: 'DANG_MUON',
+      ngay_tra_thuc_te: null,
+    }));
+
+    const borrowedIds = new Set(resolved.map((r) => r.hs.id));
+    const newLogs: NhatKy[] = resolved.map(({ hs, han_tra }) =>
+      taoLog(
+        'XUAT_PHIEU_MUON_HSG',
+        'HO_SO_GOC',
+        hs.id,
+        `Xuất phiếu mượn ${maPhieu} (${hs.ma_ho_so}) cho ${nguoiMuon.ho_ten} (${nguoiMuon.phong_ban})${input.nguoi_nhan_ho?.trim() ? `, nhận hộ: ${input.nguoi_nhan_ho.trim()}` : ''}, hạn trả ${formatDateVN(han_tra)} — ${HINH_THUC_XAC_NHAN_LABELS[input.hinh_thuc_xac_nhan]}`
+      )
+    );
+
+    setState((prev) => ({
+      ...prev,
+      phieuMuonTras: [...newPhieus, ...prev.phieuMuonTras],
+      hoSoGocs: prev.hoSoGocs.map((h) => (borrowedIds.has(h.id) ? { ...h, trang_thai: 'DANG_CHO_MUON' } : h)),
+      logs: [...newLogs, ...prev.logs],
+    }));
+
+    addToast(`Đã lưu & xuất phiếu mượn ${maPhieu} (${resolved.length} hồ sơ).`, 'success');
+    return { ok: true, ma_phieu: maPhieu };
+  };
+
+  // Tích trả nhanh từng tài liệu lẻ trong phiếu mượn
+  const traNhanhHoSo = (phieuId: string, nguyenVen: boolean, ghiChu: string) => {
+    if (!currentUser || !canManageHoSoGoc()) return loi('Chỉ Văn thư hoặc Admin được xác nhận trả hồ sơ.');
+    const p = timPhieu(phieuId, 'DANG_MUON');
+    if (!p) return loi('Không tìm thấy tài liệu đang mượn.');
+    const hs = state.hoSoGocs.find((h) => h.id === p.ho_so_id);
+    if (!hs) return loi('Không tìm thấy hồ sơ gốc.');
+    if (!nguyenVen && !ghiChu.trim()) return loi('Tình trạng không nguyên vẹn: vui lòng ghi rõ nội dung sai lệch.');
+    const homNay = state.config.ngay_he_thong;
+    const soLuong = p.so_luong_giao ?? hs.so_luong;
+    const lan = {
+      id: generateId('kt'),
+      ngay: homNay,
+      so_luong: soLuong,
+      nguyen_ven: nguyenVen,
+      dat: nguyenVen,
+      nguoi_kiem_tra: currentUser.ho_ten,
+      ghi_chu: ghiChu.trim() || (nguyenVen ? 'Đủ bản gốc, nguyên vẹn' : ''),
+    };
+    const kiem_tra_tra = [...p.kiem_tra_tra, lan];
+    if (nguyenVen) {
+      suaPhieu(
+        p,
+        {
+          kiem_tra_tra,
+          trang_thai: 'DA_TRA',
+          ngay_tra_thuc_te: homNay,
+          chuoi_chuyen_giao: p.chuoi_chuyen_giao.map((c) => (c.trang_thai === 'CHO_NHAN' ? { ...c, trang_thai: 'TU_CHOI' } : c)),
+        },
+        taoLog('TRA_HO_SO_GOC', 'HO_SO_GOC', hs.id, `Đã trả ${hs.ma_ho_so} (phiếu ${p.ma_phieu || p.id}), kiểm tra nguyên vẹn — đưa về Đang lưu kho`),
+        'DANG_LUU_KHO'
+      );
+      addToast(`Đã trả ${hs.ma_ho_so}. Hồ sơ đã về trạng thái Đang lưu kho.`, 'success');
+    } else {
+      suaPhieu(
+        p,
+        { kiem_tra_tra },
+        taoLog('TRA_HO_SO_GOC', 'HO_SO_GOC', hs.id, `Kiểm tra trả ${hs.ma_ho_so} KHÔNG ĐẠT — ${ghiChu.trim()}`)
+      );
+      addToast(`Đã ghi nhận sai lệch cho ${hs.ma_ho_so}. Hồ sơ chưa đưa về kho.`, 'warning');
+    }
+    return { ok: true };
+  };
+
+  // Gia hạn hạn trả cho 1 hoặc nhiều tài liệu đang mượn trong phiếu
+  const giaHanPhieuMuon = (phieuIds: string[], hanMoi: string, lyDo: string) => {
+    if (!currentUser || !canManageHoSoGoc()) return loi('Chỉ Văn thư hoặc Admin được gia hạn phiếu mượn.');
+    if (!hanMoi) return loi('Vui lòng chọn hạn trả mới.');
+    if (hanMoi < state.config.ngay_he_thong) return loi('Hạn trả mới phải từ hôm nay trở đi.');
+    if (!lyDo.trim()) return loi('Vui lòng nhập lý do gia hạn.');
+    const targetIds = new Set(phieuIds);
+    const targets = state.phieuMuonTras.filter((p) => targetIds.has(p.id) && p.trang_thai === 'DANG_MUON');
+    if (targets.length === 0) return loi('Không có tài liệu đang mượn để gia hạn.');
+
+    const homNay = state.config.ngay_he_thong;
+    const newLogs: NhatKy[] = targets.map((p) => {
+      const hs = state.hoSoGocs.find((h) => h.id === p.ho_so_id);
+      return taoLog(
+        'GIA_HAN_PHIEU_MUON',
+        'HO_SO_GOC',
+        p.ho_so_id,
+        `Gia hạn ${hs?.ma_ho_so || p.ho_so_id} (phiếu ${p.ma_phieu || p.id}): ${formatDateVN(p.han_tra)} → ${formatDateVN(hanMoi)} — ${lyDo.trim()}`
+      );
+    });
+
+    setState((prev) => ({
+      ...prev,
+      phieuMuonTras: prev.phieuMuonTras.map((p) => {
+        if (!targetIds.has(p.id) || p.trang_thai !== 'DANG_MUON') return p;
+        return {
+          ...p,
+          han_tra: hanMoi,
+          lan_gia_han: [
+            ...(p.lan_gia_han ?? []),
+            {
+              id: generateId('gh'),
+              ngay_gia_han: homNay,
+              han_cu: p.han_tra,
+              han_moi: hanMoi,
+              ly_do: lyDo.trim(),
+              nguoi_thuc_hien: currentUser.ho_ten,
+            },
+          ],
+        };
+      }),
+      logs: [...newLogs, ...prev.logs],
+    }));
+
+    addToast(`Đã gia hạn ${targets.length} hồ sơ đến ${formatDateVN(hanMoi)}.`, 'success');
+    return { ok: true };
+  };
+
 
   // Sửa ngày của số trống theo ngày liền kề trước/sau
   const updateBlankDate = (soTrongId: string, newDate: string) => {
@@ -2195,6 +2416,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         capNhatViTri,
         doiTrangThaiHoSo,
         createPhieuMuon,
+        createPhieuMuonNhieu,
+        traNhanhHoSo,
+        giaHanPhieuMuon,
         huyPhieuMuon,
         xacNhanGiao,
         xacNhanNhan,

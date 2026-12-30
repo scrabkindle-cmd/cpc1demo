@@ -6,19 +6,24 @@ import { downloadStored } from '../utils/download';
 import {
   chuyenTiepChoNhan,
   hanTraText,
+  HINH_THUC_XAC_NHAN_LABELS,
   nguoiDangGiu,
+  nhomPhieuMuon,
   phieuDangMo,
   soLuongText,
   soNgayConLai,
   TRANG_THAI_HO_SO,
   TRANG_THAI_PHIEU,
+  TRANG_THAI_PHIEU_NHOM,
   trangThaiHienTai,
   viTriText,
+  type PhieuMuonNhom,
+  type TrangThaiPhieuNhom,
 } from '../utils/hoSo';
 import { exportToExcel, formatDateTimeVN, formatDateVN, formatFileSize, removeDiacritics } from '../utils/vietnamese';
 import { FilePreview } from './FilePreview';
 import { HoSoForm, LoaiBanLabel, type HoSoAction } from './HoSoForms';
-import { IconAlert, IconDownload, IconEye, IconPlus, IconSearch, IconX } from './Icons';
+import { IconAlert, IconCheck, IconDownload, IconEye, IconFileText, IconPlus, IconSearch, IconX } from './Icons';
 import { QrCodeCard } from './QrCodeCard';
 import {
   TablePaginationFooter,
@@ -85,7 +90,7 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
   const [ngayBanHanhDen, setNgayBanHanhDen] = useState('');
   const [phieuQ, setPhieuQ] = useState('');
   const [phieuNguoiMuon, setPhieuNguoiMuon] = useState('');
-  const [phieuTrangThai, setPhieuTrangThai] = useState<PhieuMuonTra['trang_thai'] | 'QUA_HAN' | ''>('');
+  const [phieuTrangThai, setPhieuTrangThai] = useState<TrangThaiPhieuNhom | ''>('');
   const [phieuNgayMuonTu, setPhieuNgayMuonTu] = useState('');
   const [phieuNgayMuonDen, setPhieuNgayMuonDen] = useState('');
   const [sortBy, setSortBy] = useState<'ma_ho_so' | 'ngay_ban_hanh'>('ma_ho_so');
@@ -94,6 +99,8 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
   const [exportFromNum, setExportFromNum] = useState('');
   const [exportToNum, setExportToNum] = useState('');
   const [action, setAction] = useState<HoSoAction | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [viewingMaPhieu, setViewingMaPhieu] = useState<string | null>(null);
 
   const toggleSort = (col: 'ma_ho_so' | 'ngay_ban_hanh') => {
     if (sortBy === col) {
@@ -165,42 +172,64 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
     .filter(({ p }) => canManageHoSoGoc() || currentUser?.vai_tro === 'LANH_DAO' || p.nguoi_muon_id === currentUser?.id || p.chuoi_chuyen_giao.some((c) => c.sang_nguoi_id === currentUser?.id))
     .sort((a, b) => sortPhieuGanNhat(a.p, b.p));
 
-  const dsNguoiMuonPhieu = [...new Set(phieus.map(({ p }) => p.nguoi_muon).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+  const phieuNhoms = nhomPhieuMuon(phieus, homNay);
+  const dsNguoiMuonPhieu = [...new Set(phieuNhoms.map((g) => g.nguoi_muon).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
   const phieuWords = removeDiacritics(phieuQ).split(/\s+/).filter(Boolean);
-  const phieuRows = phieus.filter(({ p, hs }) => {
-    const quaHan = p.trang_thai === 'DANG_MUON' && p.han_tra < homNay;
-    if (phieuNguoiMuon && p.nguoi_muon !== phieuNguoiMuon) return false;
-    if (phieuTrangThai === 'QUA_HAN') {
-      if (!quaHan) return false;
-    } else if (phieuTrangThai && p.trang_thai !== phieuTrangThai) {
-      return false;
-    }
-    const ngayMuon = ngayMuonPhieu(p);
-    if (phieuNgayMuonTu && (!ngayMuon || ngayMuon < phieuNgayMuonTu)) return false;
-    if (phieuNgayMuonDen && (!ngayMuon || ngayMuon > phieuNgayMuonDen)) return false;
+  const phieuNhomRows = phieuNhoms.filter((g) => {
+    if (phieuNguoiMuon && g.nguoi_muon !== phieuNguoiMuon) return false;
+    if (phieuTrangThai && g.trang_thai !== phieuTrangThai) return false;
+    if (phieuNgayMuonTu && (!g.ngay_muon || g.ngay_muon < phieuNgayMuonTu)) return false;
+    if (phieuNgayMuonDen && (!g.ngay_muon || g.ngay_muon > phieuNgayMuonDen)) return false;
     if (phieuWords.length === 0) return true;
-    const giu = p.trang_thai === 'DANG_MUON' ? nguoiDangGiu(p) : null;
     const hay = removeDiacritics([
-      hs.ma_ho_so,
-      hs.so_ky_hieu_goc,
-      hs.ten_ho_so,
-      p.nguoi_muon,
-      p.bo_phan,
-      giu?.ten,
-      giu?.bo_phan,
-      p.muc_dich,
-      ngayMuon,
-      formatDateVN(p.ngay_lay),
-      formatDateVN(p.ngay_yeu_cau),
-      formatDateVN(p.han_tra),
-      TRANG_THAI_PHIEU[p.trang_thai].label,
-      quaHan ? `${hanTraText(soNgayConLai(p, homNay))} quá hạn` : '',
+      g.ma_phieu,
+      g.nguoi_muon,
+      g.bo_phan,
+      g.nguoi_nhan_ho,
+      g.muc_dich,
+      g.ngay_muon,
+      formatDateVN(g.ngay_muon),
+      formatDateVN(g.han_tra_gan_nhat),
+      TRANG_THAI_PHIEU_NHOM[g.trang_thai].label,
+      ...g.items.flatMap(({ hs, p }) => {
+        const giu = p.trang_thai === 'DANG_MUON' ? nguoiDangGiu(p) : null;
+        return [hs.ma_ho_so, hs.so_ky_hieu_goc, hs.ten_ho_so, giu?.ten, giu?.bo_phan];
+      }),
     ].join(' '));
     return phieuWords.every((w) => hay.includes(w));
   });
   const hasPhieuFilter = Boolean(phieuQ || phieuNguoiMuon || phieuTrangThai || phieuNgayMuonTu || phieuNgayMuonDen);
   const khoPager = useTablePagination(rows, [q, loai, trangThai, ngayBanHanhTu, ngayBanHanhDen, sortBy, sortDir]);
-  const phieuPager = useTablePagination(phieuRows, [phieuQ, phieuNguoiMuon, phieuTrangThai, phieuNgayMuonTu, phieuNgayMuonDen]);
+  const phieuPager = useTablePagination(phieuNhomRows, [phieuQ, phieuNguoiMuon, phieuTrangThai, phieuNgayMuonTu, phieuNgayMuonDen]);
+
+  // Chỉ giữ lại các mã đang chọn vẫn còn ở trạng thái Đang lưu kho
+  const eligibleIdSet = new Set(
+    all.filter(({ tt, phieu }) => tt === 'DANG_LUU_KHO' && !phieu).map(({ hs }) => hs.id)
+  );
+  const activeSelectedIds = selectedIds.filter((id) => eligibleIdSet.has(id));
+  const visibleEligibleIds = rows
+    .filter(({ tt, phieu }) => tt === 'DANG_LUU_KHO' && !phieu)
+    .map(({ hs }) => hs.id);
+  const allVisibleEligibleSelected =
+    visibleEligibleIds.length > 0 && visibleEligibleIds.every((id) => activeSelectedIds.includes(id));
+
+  const toggleSelectOne = (id: string) => {
+    if (!eligibleIdSet.has(id)) return;
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev.filter((x) => eligibleIdSet.has(x)), id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleEligibleSelected) {
+      const visibleSet = new Set(visibleEligibleIds);
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedIds((prev) => [...new Set([...prev.filter((id) => eligibleIdSet.has(id)), ...visibleEligibleIds])]);
+    }
+  };
+
+  const dangXemPhieu = viewingMaPhieu ? phieuNhoms.find((g) => g.ma_phieu === viewingMaPhieu) ?? null : null;
 
   // Máy quét mã QR/mã vạch gõ mã rồi nhấn Enter
   const quet = () => {
@@ -275,7 +304,7 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
 
       <div className="tabs" style={{ marginBottom: 14 }}>
         <button className={`tab-btn ${tab === 'kho' ? 'active' : ''}`} onClick={() => setTab('kho')}>Kho hồ sơ gốc ({all.length})</button>
-        <button className={`tab-btn ${tab === 'phieu' ? 'active' : ''}`} onClick={() => setTab('phieu')}>Phiếu mượn – trả ({phieus.length})</button>
+        <button className={`tab-btn ${tab === 'phieu' ? 'active' : ''}`} onClick={() => setTab('phieu')}>Phiếu mượn – trả ({phieuNhoms.length})</button>
       </div>
 
       {tab === 'kho' && (
@@ -342,10 +371,70 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
               {canManageHoSoGoc() && <button className="btn btn-primary" onClick={() => setAction({ kind: 'nhap' })}><IconPlus size={14} /> Nhập kho hồ sơ</button>}
             </div>
           </div>
+          {activeSelectedIds.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                padding: '10px 16px',
+                background: '#eff6ff',
+                borderBottom: '1px solid #bfdbfe',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {canManageHoSoGoc() && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      setAction({
+                        kind: 'muon-nhieu',
+                        hoSoIds: activeSelectedIds,
+                        onSuccess: () => setSelectedIds([]),
+                      })
+                    }
+                  >
+                    <IconPlus size={14} /> Tạo phiếu mượn (đã chọn {activeSelectedIds.length} hồ sơ)
+                  </button>
+                )}
+                <span style={{ fontSize: 12.5, color: '#1e40af' }}>
+                  Đang chọn:{' '}
+                  {activeSelectedIds
+                    .map((id) => all.find((x) => x.hs.id === id)?.hs.ma_ho_so)
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSelectedIds([])}
+              >
+                <IconX size={13} /> Bỏ chọn
+              </button>
+            </div>
+          )}
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
+                  <th style={{ width: 38, textAlign: 'center' }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả hồ sơ đang lưu kho"
+                      title={
+                        visibleEligibleIds.length > 0
+                          ? `Chọn tất cả ${visibleEligibleIds.length} hồ sơ đang lưu kho`
+                          : 'Không có hồ sơ đang lưu kho để chọn'
+                      }
+                      disabled={visibleEligibleIds.length === 0}
+                      checked={allVisibleEligibleSelected}
+                      onChange={toggleSelectAllVisible}
+                    />
+                  </th>
                   <th
                     style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
                     title="Nhấn để sắp xếp theo mã hồ sơ tăng/giảm dần"
@@ -368,21 +457,43 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                 </tr>
               </thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>Không có hồ sơ phù hợp.</td></tr>}
-                {khoPager.paginatedItems.map(({ hs, phieu, tt }) => (
-                  <tr key={hs.id} className={tt === 'QUA_HAN_TRA' ? 'row-overdue' : ''} style={{ cursor: 'pointer' }} onClick={() => onTargetChange({ hoSoId: hs.id })}>
-                    <td className="tabular" style={{ whiteSpace: 'nowrap' }}><strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>{hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}</td>
-                    <td style={{ maxWidth: 320 }}><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
-                    <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(hs.ngay_ban_hanh)}</td>
-                    <td>{hs.loai_ho_so}</td>
-                    <td>
-                      <span className={`badge ${TRANG_THAI_HO_SO[tt].badge}`}>{TRANG_THAI_HO_SO[tt].label}</span>
-                      {phieu && phieu.trang_thai !== 'DANG_MUON' && <div className="form-hint">{TRANG_THAI_PHIEU[phieu.trang_thai].label}</div>}
-                    </td>
-                    <td style={{ maxWidth: 300 }}><ViTriHienTai hs={hs} phieu={phieu} homNay={homNay} /></td>
-                    <td>{hs.ban_mems.length > 0 ? `${hs.ban_mems.length} file` : <span className="badge badge-amber">Chưa có</span>}</td>
-                  </tr>
-                ))}
+                {rows.length === 0 && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>Không có hồ sơ phù hợp.</td></tr>}
+                {khoPager.paginatedItems.map(({ hs, phieu, tt }) => {
+                  const canSelect = tt === 'DANG_LUU_KHO' && !phieu;
+                  const checked = canSelect && activeSelectedIds.includes(hs.id);
+                  return (
+                    <tr key={hs.id} className={tt === 'QUA_HAN_TRA' ? 'row-overdue' : ''} style={{ cursor: 'pointer' }} onClick={() => onTargetChange({ hoSoId: hs.id })}>
+                      <td
+                        style={{ textAlign: 'center' }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn hồ sơ ${hs.ma_ho_so}`}
+                          disabled={!canSelect}
+                          checked={checked}
+                          title={
+                            canSelect
+                              ? `Chọn ${hs.ma_ho_so} để lập phiếu mượn`
+                              : `Khóa chọn — hồ sơ đang ở trạng thái ${TRANG_THAI_HO_SO[tt].label}`
+                          }
+                          style={{ cursor: canSelect ? 'pointer' : 'not-allowed' }}
+                          onChange={() => toggleSelectOne(hs.id)}
+                        />
+                      </td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}><strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>{hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}</td>
+                      <td style={{ maxWidth: 320 }}><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(hs.ngay_ban_hanh)}</td>
+                      <td>{hs.loai_ho_so}</td>
+                      <td>
+                        <span className={`badge ${TRANG_THAI_HO_SO[tt].badge}`}>{TRANG_THAI_HO_SO[tt].label}</span>
+                        {phieu && phieu.trang_thai !== 'DANG_MUON' && <div className="form-hint">{TRANG_THAI_PHIEU[phieu.trang_thai].label}</div>}
+                      </td>
+                      <td style={{ maxWidth: 300 }}><ViTriHienTai hs={hs} phieu={phieu} homNay={homNay} /></td>
+                      <td>{hs.ban_mems.length > 0 ? `${hs.ban_mems.length} file` : <span className="badge badge-amber">Chưa có</span>}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -407,7 +518,7 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                   className="input"
                   style={{ paddingLeft: 32 }}
                   aria-label="Tìm nhanh phiếu mượn"
-                  placeholder="Tìm nhanh theo mã hồ sơ, số ký hiệu, tên hồ sơ, người mượn, ngày mượn, trạng thái..."
+                  placeholder="Tìm theo mã phiếu, mã hồ sơ, tên hồ sơ, người mượn, bộ phận..."
                   value={phieuQ}
                   onChange={(e) => setPhieuQ(e.target.value)}
                 />
@@ -429,15 +540,12 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                 style={{ width: 185 }}
                 aria-label="Trạng thái phiếu"
                 value={phieuTrangThai}
-                onChange={(e) => setPhieuTrangThai(e.target.value as PhieuMuonTra['trang_thai'] | 'QUA_HAN' | '')}
+                onChange={(e) => setPhieuTrangThai(e.target.value as TrangThaiPhieuNhom | '')}
               >
                 <option value="">Tất cả trạng thái</option>
-                <option value="QUA_HAN">
-                  Quá hạn trả ({phieus.filter(({ p }) => p.trang_thai === 'DANG_MUON' && p.han_tra < homNay).length})
-                </option>
-                {Object.entries(TRANG_THAI_PHIEU).map(([k, v]) => (
+                {(['DANG_MUON', 'TRA_MOT_PHAN', 'HOAN_TAT', 'QUA_HAN'] as TrangThaiPhieuNhom[]).map((k) => (
                   <option key={k} value={k}>
-                    {v.label} ({phieus.filter(({ p }) => p.trang_thai === k).length})
+                    {TRANG_THAI_PHIEU_NHOM[k].label} ({phieuNhoms.filter((g) => g.trang_thai === k).length})
                   </option>
                 ))}
               </select>
@@ -497,50 +605,79 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
                 currentPage={phieuPager.currentPage}
                 totalPages={phieuPager.totalPages}
                 onPageChange={phieuPager.setCurrentPage}
-                unitLabel="dòng"
+                unitLabel="phiếu"
               />
+              {canManageHoSoGoc() && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setAction({ kind: 'muon-nhieu' })}
+                >
+                  <IconPlus size={14} /> Tạo phiếu mượn
+                </button>
+              )}
             </div>
           </div>
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th style={{ whiteSpace: 'nowrap' }}>Mã hồ sơ</th>
-                  <th>Số ký hiệu, tên hồ sơ</th>
-                  <th>Người mượn</th>
-                  <th>Mục đích</th>
-                  <th style={{ whiteSpace: 'nowrap' }}>Ngày lấy</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Mã phiếu</th>
+                  <th>Người mượn &amp; bộ phận</th>
+                  <th>Số lượng hồ sơ mượn</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Ngày mượn</th>
                   <th style={{ whiteSpace: 'nowrap' }}>Hạn trả</th>
-                  <th style={{ whiteSpace: 'nowrap' }}>Ngày trả</th>
-                  <th>Trạng thái</th>
+                  <th>Trạng thái phiếu</th>
                 </tr>
               </thead>
               <tbody>
-                {phieuRows.length === 0 && (
+                {phieuNhomRows.length === 0 && (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
-                      {phieus.length === 0 ? 'Chưa có phiếu mượn nào.' : 'Không có phiếu mượn phù hợp.'}
+                    <td colSpan={6} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                      {phieuNhoms.length === 0 ? 'Chưa có phiếu mượn nào.' : 'Không có phiếu mượn phù hợp.'}
                     </td>
                   </tr>
                 )}
-                {phieuPager.paginatedItems.map(({ p, hs }) => {
-                  const quaHan = p.trang_thai === 'DANG_MUON' && p.han_tra < homNay;
+                {phieuPager.paginatedItems.map((g) => {
+                  const quaHan = g.trang_thai === 'QUA_HAN';
+                  const hanDisplay =
+                    g.han_tra_gan_nhat && g.han_tra_xa_nhat && g.han_tra_gan_nhat !== g.han_tra_xa_nhat
+                      ? `${formatDateVN(g.han_tra_gan_nhat)} – ${formatDateVN(g.han_tra_xa_nhat)}`
+                      : formatDateVN(g.han_tra_gan_nhat);
                   return (
-                    <tr key={p.id} className={quaHan ? 'row-overdue' : ''} style={{ cursor: 'pointer' }} onClick={() => onTargetChange({ hoSoId: hs.id })}>
+                    <tr
+                      key={g.ma_phieu}
+                      className={quaHan ? 'row-overdue' : ''}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setViewingMaPhieu(g.ma_phieu)}
+                    >
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                        <strong style={{ color: 'var(--primary)' }}>{hs.ma_ho_so}</strong>
-                        {hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}
+                        <strong style={{ color: 'var(--primary)' }}>{g.ma_phieu}</strong>
+                        {g.co_ho_so_mat && <span className="badge badge-rose" style={{ marginLeft: 6 }}>Mật</span>}
                       </td>
-                      <td style={{ maxWidth: 320 }}>
-                        <strong>{hs.so_ky_hieu_goc}</strong>
-                        <div>{hs.ten_ho_so}</div>
+                      <td>
+                        <strong>{g.nguoi_muon}</strong>
+                        <div className="form-hint">
+                          {g.bo_phan}
+                          {g.nguoi_nhan_ho ? ` · Nhận hộ: ${g.nguoi_nhan_ho}` : ''}
+                        </div>
                       </td>
-                      <td>{p.nguoi_muon}<div className="form-hint">{p.bo_phan}</div></td>
-                      <td style={{ maxWidth: 280 }}>{p.muc_dich}</td>
-                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(p.ngay_lay)}</td>
-                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(p.han_tra)}</td>
-                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(p.ngay_tra_thuc_te)}</td>
-                      <td><span className={`badge ${quaHan ? 'badge-rose' : TRANG_THAI_PHIEU[p.trang_thai].badge}`}>{quaHan ? hanTraText(soNgayConLai(p, homNay)) : TRANG_THAI_PHIEU[p.trang_thai].label}</span></td>
+                      <td>
+                        <strong>{g.so_luong} hồ sơ</strong>{' '}
+                        <span style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>
+                          (đã trả {g.so_da_tra}/{g.so_luong})
+                        </span>
+                        <div className="form-hint">
+                          {g.items.map(({ hs }) => hs.ma_ho_so).join(', ')}
+                        </div>
+                      </td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(g.ngay_muon)}</td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{hanDisplay}</td>
+                      <td>
+                        <span className={`badge ${TRANG_THAI_PHIEU_NHOM[g.trang_thai].badge}`}>
+                          {quaHan ? `Quá hạn (${g.so_ngay_qua_han_max} ngày)` : TRANG_THAI_PHIEU_NHOM[g.trang_thai].label}
+                        </span>
+                      </td>
                     </tr>
                   );
                 })}
@@ -553,9 +690,22 @@ export const OriginalRecordsPage: React.FC<Props> = ({ target, onTargetChange })
             currentPage={phieuPager.currentPage}
             totalPages={phieuPager.totalPages}
             onPageChange={phieuPager.setCurrentPage}
-            unitLabel="dòng"
+            unitLabel="phiếu"
           />
         </div>
+      )}
+
+      {dangXemPhieu && (
+        <PhieuMuonDrawer
+          key={dangXemPhieu.ma_phieu}
+          phieuNhom={dangXemPhieu}
+          homNay={homNay}
+          onClose={() => setViewingMaPhieu(null)}
+          onOpenHoSo={(hoSoId) => {
+            setViewingMaPhieu(null);
+            onTargetChange({ hoSoId });
+          }}
+        />
       )}
 
       {dangXem && <HoSoDrawer key={dangXem.hs.id} {...dangXem} homNay={homNay} onClose={() => onTargetChange(null)} onAction={setAction} />}
@@ -778,7 +928,14 @@ const HoSoDrawer: React.FC<{
               <button className="btn btn-secondary" onClick={() => onAction({ kind: 'vi-tri', hoSo: hs })}>Đổi vị trí</button>
             </>
           )}
-          {tt === 'DANG_LUU_KHO' && !phieu && <button className="btn btn-primary" onClick={() => onAction({ kind: 'muon', hoSo: hs })}>Tạo phiếu mượn</button>}
+          {tt === 'DANG_LUU_KHO' && !phieu && (
+            <button
+              className="btn btn-primary"
+              onClick={() => onAction(quanLy ? { kind: 'muon-nhieu', hoSoIds: [hs.id] } : { kind: 'muon', hoSo: hs })}
+            >
+              Tạo phiếu mượn
+            </button>
+          )}
 
           {phieu && phieu.trang_thai !== 'DANG_MUON' && (quanLy || phieu.nguoi_muon_id === me) && <button className="btn btn-ghost" onClick={() => lam(huyPhieuMuon(phieu.id))}>Hủy phiếu</button>}
           {phieu?.trang_thai === 'CHO_BAN_GIAO' && quanLy && <button className="btn btn-primary" onClick={() => onAction({ kind: 'giao', hoSo: hs, phieu })}>Bàn giao</button>}
@@ -791,5 +948,638 @@ const HoSoDrawer: React.FC<{
         </div>
       </div>
     </div>
+  );
+};
+
+const escapeHtml = (s: string) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const BienBanBanGiaoModal: React.FC<{
+  phieuNhom: PhieuMuonNhom;
+  onClose: () => void;
+}> = ({ phieuNhom, onClose }) => {
+  const { config } = useApp();
+
+  const handlePrint = () => {
+    const win = window.open('', '_blank', 'width=900,height=720');
+    if (!win) {
+      window.print();
+      return;
+    }
+    const rowsHtml = phieuNhom.items
+      .map(
+        ({ p, hs }, idx) => `
+          <tr>
+            <td style="text-align:center">${idx + 1}</td>
+            <td><strong>${escapeHtml(hs.ma_ho_so)}</strong>${hs.la_mat ? ' (Mật)' : ''}</td>
+            <td><strong>${escapeHtml(hs.so_ky_hieu_goc)}</strong><br/>${escapeHtml(hs.ten_ho_so)}</td>
+            <td>${escapeHtml(viTriText(hs.vi_tri))}</td>
+            <td style="text-align:center">${escapeHtml(formatDateVN(p.han_tra))}</td>
+            <td>${escapeHtml(p.tinh_trang_giao || 'Bản gốc, đủ trang')}</td>
+            <td style="text-align:center">${p.trang_thai === 'DA_TRA' ? `Đã trả (${escapeHtml(formatDateVN(p.ngay_tra_thuc_te))})` : 'Đang mượn'}</td>
+          </tr>
+        `
+      )
+      .join('');
+
+    win.document.write(`<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>Biên bản bàn giao ${escapeHtml(phieuNhom.ma_phieu)}</title>
+<style>
+  body { font-family: "Times New Roman", serif; color: #111; margin: 28px 36px; font-size: 14px; line-height: 1.45; }
+  .head { display: flex; justify-content: space-between; margin-bottom: 18px; }
+  .head-left { text-align: center; font-weight: bold; }
+  .head-right { text-align: center; }
+  h1 { text-align: center; font-size: 18px; margin: 12px 0 4px; text-transform: uppercase; }
+  .sub { text-align: center; font-style: italic; margin-bottom: 16px; }
+  .meta { margin-bottom: 14px; }
+  .meta div { margin: 3px 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  th, td { border: 1px solid #333; padding: 6px 8px; vertical-align: top; }
+  th { background: #f3f4f6; text-align: center; }
+  .signs { display: grid; grid-template-columns: repeat(${phieuNhom.co_ho_so_mat ? 3 : 2}, 1fr); gap: 16px; margin-top: 28px; text-align: center; }
+  .sign-title { font-weight: bold; text-transform: uppercase; }
+  .sign-note { font-style: italic; font-size: 12px; margin-bottom: 56px; }
+  @media print { body { margin: 12mm; } }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="head-left">
+      <div>${escapeHtml(config.ten_cong_ty.toUpperCase())}</div>
+      <div>PHÒNG TỔ CHỨC - HÀNH CHÍNH / VĂN THƯ</div>
+    </div>
+    <div class="head-right">
+      <div><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></div>
+      <div>Độc lập – Tự do – Hạnh phúc</div>
+    </div>
+  </div>
+  <h1>BIÊN BẢN BÀN GIAO / PHIẾU MƯỢN HỒ SƠ GỐC</h1>
+  <div class="sub">Số phiếu: <strong>${escapeHtml(phieuNhom.ma_phieu)}</strong> · Ngày mượn: ${escapeHtml(formatDateVN(phieuNhom.ngay_muon))}</div>
+  <div class="meta">
+    <div><strong>Người mượn:</strong> ${escapeHtml(phieuNhom.nguoi_muon)} — <strong>Bộ phận:</strong> ${escapeHtml(phieuNhom.bo_phan)}${phieuNhom.nguoi_nhan_ho ? ` (Người nhận hộ: ${escapeHtml(phieuNhom.nguoi_nhan_ho)})` : ''}</div>
+    <div><strong>Người giao (Văn thư):</strong> ${escapeHtml(phieuNhom.nguoi_giao_ten)}${phieuNhom.nguoi_giao_bo_phan ? ` – ${escapeHtml(phieuNhom.nguoi_giao_bo_phan)}` : ''}</div>
+    <div><strong>Mục đích mượn:</strong> ${escapeHtml(phieuNhom.muc_dich)}</div>
+    <div><strong>Hình thức xác nhận:</strong> ${escapeHtml(phieuNhom.hinh_thuc_xac_nhan ? HINH_THUC_XAC_NHAN_LABELS[phieuNhom.hinh_thuc_xac_nhan] : 'Ký phiếu mượn bản cứng')}</div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:36px">STT</th>
+        <th style="width:76px">Mã HS</th>
+        <th>Số ký hiệu / Tên hồ sơ</th>
+        <th style="width:160px">Vị trí lưu kho</th>
+        <th style="width:86px">Hạn trả</th>
+        <th style="width:140px">Tình trạng bàn giao</th>
+        <th style="width:96px">Trạng thái</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="signs">
+    <div>
+      <div class="sign-title">Bên giao (Văn thư)</div>
+      <div class="sign-note">(Ký, ghi rõ họ tên)</div>
+      <div><strong>${escapeHtml(phieuNhom.nguoi_giao_ten)}</strong></div>
+    </div>
+    <div>
+      <div class="sign-title">Bên nhận (Người mượn)</div>
+      <div class="sign-note">(Ký, ghi rõ họ tên)</div>
+      <div><strong>${escapeHtml(phieuNhom.nguoi_nhan_ho || phieuNhom.nguoi_muon)}</strong></div>
+    </div>
+    ${phieuNhom.co_ho_so_mat ? `
+    <div>
+      <div class="sign-title">Ban lãnh đạo phê duyệt</div>
+      <div class="sign-note">(Bắt buộc với hồ sơ Mật)</div>
+      <div>&nbsp;</div>
+    </div>` : ''}
+  </div>
+</body>
+</html>`);
+    win.document.close();
+    win.focus();
+    win.print();
+  };
+
+  return (
+    <div className="overlay" style={{ zIndex: 75 }} onClick={onClose}>
+      <div className="modal" style={{ maxWidth: 880 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <strong>Biên bản bàn giao — {phieuNhom.ma_phieu}</strong>
+          <button type="button" className="icon-btn" title="Đóng" onClick={onClose}>
+            <IconX size={16} />
+          </button>
+        </div>
+        <div className="modal-body" style={{ background: '#fff' }}>
+          <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>{config.ten_cong_ty.toUpperCase()}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Phòng Tổ chức - Hành chính / Văn thư</div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Độc lập – Tự do – Hạnh phúc</div>
+              </div>
+            </div>
+            <div style={{ textAlign: 'center', marginBottom: 14 }}>
+              <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>BIÊN BẢN BÀN GIAO / PHIẾU MƯỢN HỒ SƠ GỐC</h3>
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Số phiếu: <strong>{phieuNhom.ma_phieu}</strong> · Ngày mượn: <strong>{formatDateVN(phieuNhom.ngay_muon)}</strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8, marginBottom: 14, fontSize: 13 }}>
+              <div><strong>Người mượn:</strong> {phieuNhom.nguoi_muon} ({phieuNhom.bo_phan})</div>
+              {phieuNhom.nguoi_nhan_ho && <div><strong>Người nhận hộ:</strong> {phieuNhom.nguoi_nhan_ho}</div>}
+              <div><strong>Người giao:</strong> {phieuNhom.nguoi_giao_ten}{phieuNhom.nguoi_giao_bo_phan ? ` – ${phieuNhom.nguoi_giao_bo_phan}` : ''}</div>
+              <div><strong>Mục đích mượn:</strong> {phieuNhom.muc_dich}</div>
+              <div><strong>Hình thức xác nhận:</strong> {phieuNhom.hinh_thuc_xac_nhan ? HINH_THUC_XAC_NHAN_LABELS[phieuNhom.hinh_thuc_xac_nhan] : 'Ký phiếu mượn bản cứng'}</div>
+            </div>
+
+            <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 6 }}>
+              <table className="table" style={{ fontSize: 12.5 }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 40, textAlign: 'center' }}>STT</th>
+                    <th style={{ width: 84 }}>Mã hồ sơ</th>
+                    <th>Số ký hiệu / Tên hồ sơ</th>
+                    <th>Vị trí lưu kho</th>
+                    <th style={{ width: 92 }}>Hạn trả</th>
+                    <th>Tình trạng bàn giao</th>
+                    <th style={{ width: 100 }}>Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {phieuNhom.items.map(({ p, hs }, idx) => (
+                    <tr key={p.id}>
+                      <td style={{ textAlign: 'center' }} className="tabular">{idx + 1}</td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
+                        <strong>{hs.ma_ho_so}</strong>
+                        {hs.la_mat && <span className="badge badge-rose" style={{ marginLeft: 4 }}>Mật</span>}
+                      </td>
+                      <td><strong>{hs.so_ky_hieu_goc}</strong><div>{hs.ten_ho_so}</div></td>
+                      <td>{viTriText(hs.vi_tri)}</td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{formatDateVN(p.han_tra)}</td>
+                      <td>{p.tinh_trang_giao || 'Bản gốc, đủ trang'}</td>
+                      <td>
+                        {p.trang_thai === 'DA_TRA'
+                          ? `Đã trả ${formatDateVN(p.ngay_tra_thuc_te)}`
+                          : TRANG_THAI_PHIEU[p.trang_thai].label}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: phieuNhom.co_ho_so_mat ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)',
+                gap: 16,
+                marginTop: 22,
+                textAlign: 'center',
+                fontSize: 13,
+              }}
+            >
+              <div>
+                <strong>BÊN GIAO (VĂN THƯ)</strong>
+                <div className="form-hint" style={{ marginBottom: 38 }}>(Ký, ghi rõ họ tên)</div>
+                <strong>{phieuNhom.nguoi_giao_ten}</strong>
+              </div>
+              <div>
+                <strong>BÊN NHẬN (NGƯỜI MƯỢN)</strong>
+                <div className="form-hint" style={{ marginBottom: 38 }}>(Ký, ghi rõ họ tên)</div>
+                <strong>{phieuNhom.nguoi_nhan_ho || phieuNhom.nguoi_muon}</strong>
+              </div>
+              {phieuNhom.co_ho_so_mat && (
+                <div>
+                  <strong>BAN LÃNH ĐẠO PHÊ DUYỆT</strong>
+                  <div className="form-hint" style={{ marginBottom: 38 }}>(Bắt buộc với hồ sơ Mật)</div>
+                  <span>&nbsp;</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Đóng</button>
+          <button type="button" className="btn btn-primary" onClick={handlePrint}>
+            <IconFileText size={14} /> In biên bản
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const PhieuMuonDrawer: React.FC<{
+  phieuNhom: PhieuMuonNhom;
+  homNay: string;
+  onClose: () => void;
+  onOpenHoSo: (hoSoId: string) => void;
+}> = ({ phieuNhom, homNay, onClose, onOpenHoSo }) => {
+  const { canManageHoSoGoc, traNhanhHoSo, giaHanPhieuMuon, addToast } = useApp();
+  const quanLy = canManageHoSoGoc();
+
+  const [returningId, setReturningId] = useState<string | null>(null);
+  const [returnNguyenVen, setReturnNguyenVen] = useState<boolean>(true);
+  const [returnGhiChu, setReturnGhiChu] = useState('');
+
+  const [extendingIds, setExtendingIds] = useState<string[] | null>(null);
+  const [extendHanMoi, setExtendHanMoi] = useState('');
+  const [extendLyDo, setExtendLyDo] = useState('');
+
+  const [showBienBan, setShowBienBan] = useState(false);
+  const [previewTepId, setPreviewTepId] = useState<string | null>(null);
+
+  const activeItems = phieuNhom.items.filter(({ p }) => p.trang_thai === 'DANG_MUON');
+  const tepDinhKem = phieuNhom.items.find(({ p }) => p.tep_dinh_kem && p.tep_dinh_kem.length > 0)?.p.tep_dinh_kem ?? [];
+  const previewTep = tepDinhKem.find((t) => t.id === previewTepId);
+
+  const openReturn = (phieuId: string) => {
+    setReturningId(phieuId);
+    setReturnNguyenVen(true);
+    setReturnGhiChu('');
+    setExtendingIds(null);
+  };
+
+  const submitReturn = (phieuId: string) => {
+    const r = traNhanhHoSo(phieuId, returnNguyenVen, returnGhiChu);
+    if (!r.ok) {
+      addToast(r.error || 'Không thực hiện được.', 'error');
+      return;
+    }
+    setReturningId(null);
+    setReturnGhiChu('');
+  };
+
+  const openExtend = (ids: string[], currentHan: string) => {
+    setExtendingIds(ids);
+    const baseDate = currentHan > homNay ? currentHan : homNay;
+    const d = new Date(`${baseDate.slice(0, 10)}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime())) {
+      d.setUTCDate(d.getUTCDate() + 7);
+      setExtendHanMoi(d.toISOString().slice(0, 10));
+    } else {
+      setExtendHanMoi(homNay);
+    }
+    setExtendLyDo('');
+    setReturningId(null);
+  };
+
+  const submitExtend = () => {
+    if (!extendingIds) return;
+    const r = giaHanPhieuMuon(extendingIds, extendHanMoi, extendLyDo);
+    if (!r.ok) {
+      addToast(r.error || 'Không gia hạn được.', 'error');
+      return;
+    }
+    setExtendingIds(null);
+    setExtendLyDo('');
+  };
+
+  return (
+    <>
+      <div className="drawer-overlay" onClick={onClose}>
+        <div className="drawer" style={{ maxWidth: 860 }} onClick={(e) => e.stopPropagation()}>
+          <div className="drawer-header" style={{ alignItems: 'flex-start' }}>
+            <div>
+              <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>
+                Phiếu mượn <span className="tabular" style={{ color: 'var(--primary)' }}>{phieuNhom.ma_phieu}</span>
+              </h2>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className={`badge ${TRANG_THAI_PHIEU_NHOM[phieuNhom.trang_thai].badge}`}>
+                  {phieuNhom.trang_thai === 'QUA_HAN'
+                    ? `Quá hạn (${phieuNhom.so_ngay_qua_han_max} ngày)`
+                    : TRANG_THAI_PHIEU_NHOM[phieuNhom.trang_thai].label}
+                </span>
+                <span className="badge badge-slate">
+                  Đã trả {phieuNhom.so_da_tra}/{phieuNhom.so_luong} hồ sơ
+                </span>
+                {phieuNhom.co_ho_so_mat && <span className="badge badge-rose">Có hồ sơ Mật</span>}
+              </div>
+            </div>
+            <button className="icon-btn" title="Đóng" onClick={onClose}><IconX size={16} /></button>
+          </div>
+
+          <div className="drawer-body">
+            {phieuNhom.trang_thai === 'QUA_HAN' && (
+              <div className="alert alert-danger" style={{ marginBottom: 14 }}>
+                <IconAlert size={18} />
+                <div>
+                  Phiếu có <strong>{phieuNhom.so_qua_han}</strong> hồ sơ đang quá hạn trả (tối đa{' '}
+                  <strong>{phieuNhom.so_ngay_qua_han_max} ngày</strong>). Vui lòng nhắc người mượn hoàn trả hoặc thực hiện gia hạn.
+                </div>
+              </div>
+            )}
+
+            <div className="section-title" style={{ marginTop: 0 }}>Thông tin chung</div>
+            <div style={{ marginBottom: 16 }}>
+              <Row label="Người mượn">
+                <strong>{phieuNhom.nguoi_muon}</strong> — {phieuNhom.bo_phan}
+                {phieuNhom.nguoi_nhan_ho && (
+                  <div className="form-hint">Người nhận hộ: {phieuNhom.nguoi_nhan_ho}</div>
+                )}
+              </Row>
+              <Row label="Người giao">
+                {phieuNhom.nguoi_giao_ten}
+                {phieuNhom.nguoi_giao_bo_phan ? ` – ${phieuNhom.nguoi_giao_bo_phan}` : ''}
+              </Row>
+              <Row label="Ngày mượn">{formatDateVN(phieuNhom.ngay_muon)}</Row>
+              <Row label="Mục đích mượn">{phieuNhom.muc_dich}</Row>
+              <Row label="Hình thức xác nhận">
+                {phieuNhom.hinh_thuc_xac_nhan
+                  ? HINH_THUC_XAC_NHAN_LABELS[phieuNhom.hinh_thuc_xac_nhan]
+                  : 'Ký phiếu mượn bản cứng'}
+              </Row>
+              {tepDinhKem.length > 0 && (
+                <Row label="File/ảnh đính kèm">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {tepDinhKem.map((t) => (
+                      <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 13 }}>
+                          <strong>{t.ten_file}</strong> ({formatFileSize(t.kich_thuoc)})
+                        </span>
+                        <span style={{ whiteSpace: 'nowrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setPreviewTepId(previewTepId === t.id ? null : t.id)}
+                          >
+                            <IconEye size={13} /> Xem
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={async () => {
+                              if (!(await downloadStored(t))) addToast('Không tìm thấy file để tải.', 'warning');
+                            }}
+                          >
+                            <IconDownload size={13} /> Tải
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </Row>
+              )}
+            </div>
+
+            {previewTep && (
+              <div style={{ marginBottom: 16 }}>
+                <FilePreview key={previewTep.id} id={previewTep.id} mime={previewTep.loai_mime} name={previewTep.ten_file} />
+              </div>
+            )}
+
+            <div className="section-title">Danh sách hồ sơ trong phiếu ({phieuNhom.so_luong})</div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {phieuNhom.items.map(({ p, hs }, idx) => {
+                const isDangMuon = p.trang_thai === 'DANG_MUON';
+                const isDaTra = p.trang_thai === 'DA_TRA';
+                const conLai = soNgayConLai(p, homNay);
+                const isQuaHan = isDangMuon && conLai < 0;
+                const giu = isDangMuon ? nguoiDangGiu(p) : null;
+                const isReturning = returningId === p.id;
+                const isExtendingSingle = extendingIds?.length === 1 && extendingIds[0] === p.id;
+
+                return (
+                  <div
+                    key={p.id}
+                    className="card"
+                    style={{
+                      padding: '12px 14px',
+                      borderColor: isQuaHan ? '#fda4af' : isDaTra ? '#bbf7d0' : 'var(--border)',
+                      background: isDaTra ? '#f0fdf4' : isQuaHan ? '#fff1f2' : '#fff',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: 260 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span className="tabular" style={{ color: 'var(--text-muted)', fontSize: 12 }}>#{idx + 1}</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ height: 'auto', padding: 0, color: 'var(--primary)', fontWeight: 700 }}
+                            onClick={() => onOpenHoSo(hs.id)}
+                          >
+                            {hs.ma_ho_so}
+                          </button>
+                          {hs.la_mat && <span className="badge badge-rose">Mật</span>}
+                          <span className={`badge ${isQuaHan ? 'badge-rose' : TRANG_THAI_PHIEU[p.trang_thai].badge}`}>
+                            {isQuaHan
+                              ? hanTraText(conLai)
+                              : isDaTra
+                                ? `Đã trả (${formatDateVN(p.ngay_tra_thuc_te)})`
+                                : TRANG_THAI_PHIEU[p.trang_thai].label}
+                          </span>
+                        </div>
+                        <div style={{ marginTop: 4, fontWeight: 600 }}>
+                          {hs.so_ky_hieu_goc} — {hs.ten_ho_so}
+                        </div>
+                        <div className="form-hint" style={{ marginTop: 3 }}>
+                          Vị trí tủ/kệ: <strong>{viTriText(hs.vi_tri)}</strong>
+                          {isDaTra && ' (đã về Đang lưu kho)'}
+                        </div>
+                        <div className="form-hint" style={{ marginTop: 2 }}>
+                          Hạn trả: <strong className="tabular">{formatDateVN(p.han_tra)}</strong> · Tình trạng bàn giao: {p.tinh_trang_giao || '—'}
+                          {giu && giu.id !== p.nguoi_muon_id && (
+                            <> · Đang chuyển tiếp cho <strong>{giu.ten}</strong> ({giu.bo_phan})</>
+                          )}
+                        </div>
+                        {p.lan_gia_han && p.lan_gia_han.length > 0 && (
+                          <div className="form-hint" style={{ marginTop: 3, color: '#1d4ed8' }}>
+                            Gia hạn gần nhất: {formatDateVN(p.lan_gia_han[p.lan_gia_han.length - 1].han_cu)} →{' '}
+                            {formatDateVN(p.lan_gia_han[p.lan_gia_han.length - 1].han_moi)} ({p.lan_gia_han[p.lan_gia_han.length - 1].ly_do})
+                          </div>
+                        )}
+                      </div>
+
+                      {quanLy && isDangMuon && (
+                        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isReturning ? 'btn-secondary' : 'btn-primary'}`}
+                            onClick={() => (isReturning ? setReturningId(null) : openReturn(p.id))}
+                          >
+                            <IconCheck size={14} /> Đã trả
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => (isExtendingSingle ? setExtendingIds(null) : openExtend([p.id], p.han_tra))}
+                          >
+                            Gia hạn
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Panel kiểm tra tình trạng & xác nhận trả từng hồ sơ lẻ */}
+                    {isReturning && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          paddingTop: 10,
+                          borderTop: '1px dashed var(--border)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, fontSize: 13 }}>
+                          Kiểm tra tình trạng khi nhận lại {hs.ma_ho_so}:
+                        </div>
+                        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13 }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                            <input
+                              type="radio"
+                              checked={returnNguyenVen}
+                              onChange={() => setReturnNguyenVen(true)}
+                            />
+                            Đủ bản gốc, nguyên vẹn (chuyển ngay về Đang lưu kho)
+                          </label>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                            <input
+                              type="radio"
+                              checked={!returnNguyenVen}
+                              onChange={() => setReturnNguyenVen(false)}
+                            />
+                            Thiếu trang / hư hỏng (ghi biên bản sai lệch)
+                          </label>
+                        </div>
+                        <input
+                          className="input"
+                          placeholder={returnNguyenVen ? 'Ghi chú kiểm tra (tùy chọn)...' : 'Bắt buộc ghi rõ nội dung sai lệch / hư hỏng...'}
+                          value={returnGhiChu}
+                          onChange={(e) => setReturnGhiChu(e.target.value)}
+                        />
+                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReturningId(null)}>
+                            Hủy
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${returnNguyenVen ? 'btn-primary' : 'btn-danger'}`}
+                            onClick={() => submitReturn(p.id)}
+                          >
+                            {returnNguyenVen ? 'Xác nhận đã trả & nhập lại kho' : 'Ghi nhận sai lệch'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Panel gia hạn 1 tài liệu */}
+                    {isExtendingSingle && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          paddingTop: 10,
+                          borderTop: '1px dashed var(--border)',
+                          display: 'grid',
+                          gridTemplateColumns: '160px 1fr auto',
+                          gap: 8,
+                          alignItems: 'end',
+                        }}
+                      >
+                        <label className="form-group" style={{ margin: 0 }}>
+                          <span className="form-label">Hạn trả mới</span>
+                          <input
+                            type="date"
+                            className="input tabular"
+                            min={homNay}
+                            value={extendHanMoi}
+                            onChange={(e) => setExtendHanMoi(e.target.value)}
+                          />
+                        </label>
+                        <label className="form-group" style={{ margin: 0 }}>
+                          <span className="form-label">Lý do gia hạn</span>
+                          <input
+                            className="input"
+                            placeholder="VD: Chưa hoàn tất đối chiếu kiểm toán..."
+                            value={extendLyDo}
+                            onChange={(e) => setExtendLyDo(e.target.value)}
+                          />
+                        </label>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExtendingIds(null)}>Hủy</button>
+                          <button type="button" className="btn btn-primary btn-sm" onClick={submitExtend}>Lưu</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Panel gia hạn toàn bộ hồ sơ chưa trả trong phiếu */}
+            {extendingIds && extendingIds.length > 1 && (
+              <div
+                className="card"
+                style={{ marginTop: 14, padding: 14, background: '#eff6ff', borderColor: '#bfdbfe' }}
+              >
+                <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 8 }}>
+                  Gia hạn toàn bộ {extendingIds.length} hồ sơ chưa trả trong phiếu {phieuNhom.ma_phieu}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '170px 1fr', gap: 10 }}>
+                  <label className="form-group" style={{ margin: 0 }}>
+                    <span className="form-label">Hạn trả mới</span>
+                    <input
+                      type="date"
+                      className="input tabular"
+                      min={homNay}
+                      value={extendHanMoi}
+                      onChange={(e) => setExtendHanMoi(e.target.value)}
+                    />
+                  </label>
+                  <label className="form-group" style={{ margin: 0 }}>
+                    <span className="form-label">Lý do gia hạn</span>
+                    <input
+                      className="input"
+                      placeholder="Nhập lý do gia hạn..."
+                      value={extendLyDo}
+                      onChange={(e) => setExtendLyDo(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 }}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExtendingIds(null)}>Hủy</button>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={submitExtend}>Xác nhận gia hạn</button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="drawer-footer" style={{ flexWrap: 'wrap' }}>
+            {quanLy && activeItems.length > 1 && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => openExtend(activeItems.map(({ p }) => p.id), phieuNhom.han_tra_xa_nhat)}
+              >
+                Gia hạn cả phiếu ({activeItems.length} hồ sơ)
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowBienBan(true)}
+            >
+              <IconFileText size={14} /> In / xem biên bản bàn giao
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {showBienBan && <BienBanBanGiaoModal phieuNhom={phieuNhom} onClose={() => setShowBienBan(false)} />}
+    </>
   );
 };
