@@ -5,15 +5,44 @@
 const DB_NAME = 'cpc1hn_vanthu_files';
 const STORE = 'files';
 
-export const FILE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.docx,.xlsx';
-const ALLOWED = ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx'];
+export const FILE_ACCEPT = 'image/*,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.docx,.xlsx';
+const ALLOWED = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'docx', 'xlsx'];
 const MAX_BYTES = 50 * 1024 * 1024;
 
 export function checkFile(file: File): string | null {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
-  if (!ALLOWED.includes(ext)) return `Tệp "${file.name}" không đúng định dạng (chỉ nhận PDF, JPG, PNG, DOCX, XLSX).`;
+  const isImageMime = file.type.startsWith('image/');
+  if (!isImageMime && !ALLOWED.includes(ext)) {
+    return `Tệp "${file.name}" không đúng định dạng (chỉ nhận ảnh, PDF, DOCX, XLSX).`;
+  }
   if (file.size > MAX_BYTES) return `Tệp "${file.name}" vượt quá 50 MB.`;
   return null;
+}
+
+const MIME_TO_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+};
+
+export function normalizePastedFile(file: File, index = 0): File {
+  const name = (file.name || '').trim();
+  const isGeneric = !name || /^image\.[a-z0-9]+$/i.test(name) || !name.includes('.');
+  if (!isGeneric) return file;
+
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const ext = MIME_TO_EXT[file.type.toLowerCase()] || (file.type.startsWith('image/') ? file.type.split('/')[1] : 'png') || 'png';
+  const suffix = index > 0 ? `-${index + 1}` : '';
+  return new File([file], `anh-dan-${stamp}${suffix}.${ext}`, {
+    type: file.type || 'image/png',
+    lastModified: Date.now(),
+  });
 }
 
 function openDb(): Promise<IDBDatabase> {

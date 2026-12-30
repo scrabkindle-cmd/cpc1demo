@@ -1,7 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DANH_MUC_LUU_TRU, LOAI_HO_SO_GOC } from '../data/mockData';
 import { useApp } from '../store/AppContext';
-import type { BanMemHoSoGoc, HinhThucXacNhanMuon, HoSoGoc, PhieuMuonTra, SoLuongHoSo, VanBan, ViTriLuuTru } from '../types';
+import type {
+  BanMemHoSoGoc,
+  HinhThucXacNhanMuon,
+  HoSoGoc,
+  PhieuMuonTra,
+  SoLuongHoSo,
+  TrangThaiHoSoGoc,
+  VanBan,
+  ViTriLuuTru,
+} from '../types';
 import {
   HINH_THUC_XAC_NHAN_LABELS,
   hoSoQuaHanCuaNguoi,
@@ -11,7 +20,8 @@ import {
   phieuDangMo,
   sinhMaPhieuMuon,
   soLuongText,
-  viTriText,
+  TRANG_THAI_HO_SO,
+  trangThaiHienTai,
 } from '../utils/hoSo';
 import { formatDateVN, removeDiacritics } from '../utils/vietnamese';
 import { FilePicker } from './FilePicker';
@@ -389,12 +399,22 @@ const NhapForm: React.FC<{ tuVanBan?: VanBan; onClose: () => void }> = ({ tuVanB
   );
 };
 
-const NguoiSelect: React.FC<{ value: string; onChange: (v: string) => void; tru?: string }> = ({ value, onChange, tru }) => {
+const NguoiSelect: React.FC<{ value: string; onChange: (v: string) => void; tru?: string; boPhan?: string }> = ({
+  value,
+  onChange,
+  tru,
+  boPhan,
+}) => {
   const { users } = useApp();
+  const filtered = users.filter((u) => u.dang_hoat_dong && u.id !== tru && (!boPhan || u.phong_ban === boPhan));
   return (
     <select className="select" required value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Chọn người</option>
-      {users.filter((u) => u.dang_hoat_dong && u.id !== tru).map((u) => <option key={u.id} value={u.id}>{u.ho_ten} ({u.phong_ban})</option>)}
+      {filtered.map((u) => (
+        <option key={u.id} value={u.id}>
+          {u.ho_ten} ({u.phong_ban})
+        </option>
+      ))}
     </select>
   );
 };
@@ -412,20 +432,95 @@ interface DongTaiLieuMuon {
   tinh_trang_giao: string;
 }
 
+const scoreHoSoTimKiem = (
+  hs: HoSoGoc,
+  trichYeuVanBan: string | undefined,
+  qNorm: string,
+  words: string[]
+): { score: number; matchedWords: number } => {
+  if (!qNorm || words.length === 0) return { score: 0, matchedWords: 0 };
+
+  const ma = removeDiacritics(hs.ma_ho_so);
+  const skh = removeDiacritics(hs.so_ky_hieu_goc);
+  const ten = removeDiacritics(hs.ten_ho_so);
+  const ty = trichYeuVanBan ? removeDiacritics(trichYeuVanBan) : '';
+  const extra = removeDiacritics(`${hs.loai_ho_so} ${hs.doi_tac}`);
+  const content = ty && ty !== ten ? `${ten} ${ty}` : ten;
+  const allText = `${ma} ${skh} ${content} ${extra}`;
+  const contentTokens = content.split(/[^a-z0-9]+/).filter(Boolean);
+
+  let score = 0;
+
+  if (ma === qNorm) score += 1000;
+  else if (ma.startsWith(qNorm)) score += 700;
+  else if (ma.includes(qNorm)) score += 500;
+
+  if (skh === qNorm) score += 900;
+  else if (skh.includes(qNorm)) score += 550;
+
+  const tenIdx = ten.indexOf(qNorm);
+  if (tenIdx !== -1) {
+    score += 620 + Math.max(0, 40 - tenIdx);
+  } else if (ty && ty.includes(qNorm)) {
+    score += 580;
+  }
+
+  let matchedWords = 0;
+  for (const w of words) {
+    if (!allText.includes(w)) continue;
+    matchedWords += 1;
+
+    if (ten.includes(w) || (ty && ty.includes(w))) {
+      score += 80;
+      if (contentTokens.includes(w)) score += 30;
+      else if (contentTokens.some((t) => t.startsWith(w))) score += 15;
+    } else if (ma.includes(w) || skh.includes(w)) {
+      score += 70;
+    } else if (extra.includes(w)) {
+      score += 30;
+    }
+  }
+
+  if (matchedWords === 0) return { score: 0, matchedWords: 0 };
+
+  if (words.length > 1) {
+    if (matchedWords === words.length) {
+      score += 300;
+    } else {
+      score += Math.round((matchedWords / words.length) * 140);
+    }
+  }
+
+  return { score, matchedWords };
+};
+
+interface KetQuaTimKiemHoSo {
+  hs: HoSoGoc;
+  trichYeuVanBan?: string;
+  trangThai: TrangThaiHoSoGoc;
+  khaDung: boolean;
+  daChon: boolean;
+  score: number;
+  matchedWords: number;
+}
+
 const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => void; onClose: () => void }> = ({
   initialIds = [],
   onSuccess,
   onClose,
 }) => {
-  const { hoSoGocs, phieuMuonTras, users, currentUser, config, canViewHoSo, createPhieuMuonNhieu } = useApp();
+  const { hoSoGocs, phieuMuonTras, vanBans, users, currentUser, config, canViewHoSo, createPhieuMuonNhieu } = useApp();
   const homNay = config.ngay_he_thong;
   const hanMacDinh = addDaysIso(homNay, 7);
 
-  const khoKhaDung = hoSoGocs.filter(
-    (hs) => canViewHoSo(hs) && hs.trang_thai === 'DANG_LUU_KHO' && !phieuDangMo(phieuMuonTras, hs.id)
+  const visibleHoSos = hoSoGocs.filter((hs) => canViewHoSo(hs));
+  const khoKhaDung = visibleHoSos.filter(
+    (hs) => hs.trang_thai === 'DANG_LUU_KHO' && !phieuDangMo(phieuMuonTras, hs.id)
   );
+  const vanBanMap = new Map(vanBans.map((vb) => [vb.id, vb]));
 
   const [nguoiMuonId, setNguoiMuonId] = useState('');
+  const [boPhanChon, setBoPhanChon] = useState('');
   const [nguoiNhanHo, setNguoiNhanHo] = useState('');
   const [ngayMuon, setNgayMuon] = useState(homNay);
   const [hanTraChung, setHanTraChung] = useState(hanMacDinh);
@@ -435,6 +530,19 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
   const [files, setFiles] = useState<File[]>([]);
   const [scanQ, setScanQ] = useState('');
   const [scanNotice, setScanNotice] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const [dongList, setDongList] = useState<DongTaiLieuMuon[]>(() => {
     const uniqueIds = [...new Set(initialIds)];
@@ -452,6 +560,23 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
   const nguoiMuonObj = users.find((u) => u.id === nguoiMuonId);
   const quaHanCuaNguoi = hoSoQuaHanCuaNguoi(phieuMuonTras, hoSoGocs, nguoiMuonId, homNay);
 
+  const boPhanList = Array.from(
+    new Set(users.filter((u) => u.dang_hoat_dong && u.phong_ban).map((u) => u.phong_ban))
+  );
+
+  const handleChangeNguoiMuon = (nextUserId: string) => {
+    setNguoiMuonId(nextUserId);
+    const u = users.find((x) => x.id === nextUserId);
+    if (u?.phong_ban) setBoPhanChon(u.phong_ban);
+  };
+
+  const handleChangeBoPhan = (nextBoPhan: string) => {
+    setBoPhanChon(nextBoPhan);
+    if (nextBoPhan && nguoiMuonObj && nguoiMuonObj.phong_ban !== nextBoPhan) {
+      setNguoiMuonId('');
+    }
+  };
+
   const selectedIdSet = new Set(dongList.map((d) => d.ho_so_id));
 
   const handleChangeHanTraChung = (nextHan: string) => {
@@ -465,6 +590,12 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
       setScanNotice(`Hồ sơ ${hs.ma_ho_so} đã có trong phiếu.`);
       return;
     }
+    const phieuMo = phieuDangMo(phieuMuonTras, hs.id);
+    if (hs.trang_thai !== 'DANG_LUU_KHO' || phieuMo) {
+      const tt = TRANG_THAI_HO_SO[trangThaiHienTai(hs, phieuMo, homNay)];
+      setScanNotice(`Hồ sơ ${hs.ma_ho_so} đang ở trạng thái "${tt.label}" nên không thể thêm vào phiếu mượn.`);
+      return;
+    }
     setDongList((prev) => [
       ...prev,
       {
@@ -475,17 +606,42 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
     ]);
     setScanQ('');
     setScanNotice('');
+    setDropdownOpen(false);
+    setActiveIdx(0);
   };
 
-  const goiY = (() => {
-    const qNorm = removeDiacritics(scanQ);
-    const chuaChon = khoKhaDung.filter((h) => !selectedIdSet.has(h.id));
-    if (!qNorm) return chuaChon;
-    const words = qNorm.split(/\s+/).filter(Boolean);
-    return chuaChon.filter((h) => {
-      const hay = removeDiacritics(`${h.ma_ho_so} ${h.so_ky_hieu_goc} ${h.ten_ho_so} ${h.loai_ho_so}`);
-      return words.every((w) => hay.includes(w));
-    });
+  const qNorm = removeDiacritics(scanQ);
+  const qWords = qNorm.split(/\s+/).filter(Boolean);
+
+  const ketQuaTimKiem: KetQuaTimKiemHoSo[] = (() => {
+    if (!qNorm) return [];
+    const scored: KetQuaTimKiemHoSo[] = [];
+    for (const hs of visibleHoSos) {
+      const vb = hs.van_ban_id ? vanBanMap.get(hs.van_ban_id) : undefined;
+      const { score, matchedWords } = scoreHoSoTimKiem(hs, vb?.trich_yeu, qNorm, qWords);
+      if (score <= 0) continue;
+      const phieuMo = phieuDangMo(phieuMuonTras, hs.id);
+      const trangThai = trangThaiHienTai(hs, phieuMo, homNay);
+      const khaDung = hs.trang_thai === 'DANG_LUU_KHO' && !phieuMo;
+      const daChon = selectedIdSet.has(hs.id);
+      scored.push({
+        hs,
+        trichYeuVanBan: vb?.trich_yeu,
+        trangThai,
+        khaDung,
+        daChon,
+        score: score + (khaDung && !daChon ? 10 : 0),
+        matchedWords,
+      });
+    }
+
+    const minWords = qWords.length > 1 ? Math.ceil(qWords.length / 2) : 1;
+    const strict = scored.filter((item) => item.matchedWords >= minWords);
+    const pool = strict.length > 0 ? strict : scored;
+
+    return pool
+      .sort((a, b) => b.score - a.score || a.hs.ma_ho_so.localeCompare(b.hs.ma_ho_so))
+      .slice(0, 10);
   })();
 
   const handleScanEnter = () => {
@@ -496,13 +652,21 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
       themHoSo(exact);
       return;
     }
-    const existingAny = hoSoGocs.find((h) => h.ma_ho_so.toUpperCase() === raw);
+    const existingAny = visibleHoSos.find((h) => h.ma_ho_so.toUpperCase() === raw);
     if (existingAny) {
-      setScanNotice(`Hồ sơ ${existingAny.ma_ho_so} hiện không ở trạng thái Đang lưu kho nên không thể thêm.`);
+      themHoSo(existingAny);
       return;
     }
-    if (goiY.length === 1) {
-      themHoSo(goiY[0]);
+    if (dropdownOpen && ketQuaTimKiem.length > 0) {
+      const target = ketQuaTimKiem[Math.min(activeIdx, ketQuaTimKiem.length - 1)];
+      if (target) {
+        themHoSo(target.hs);
+        return;
+      }
+    }
+    const availableMatches = ketQuaTimKiem.filter((item) => item.khaDung && !item.daChon);
+    if (availableMatches.length === 1) {
+      themHoSo(availableMatches[0].hs);
       return;
     }
     setScanNotice(`Không tìm thấy hồ sơ đang lưu kho khớp "${scanQ.trim()}".`);
@@ -558,16 +722,21 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
       <div className="section-title" style={{ marginTop: 4 }}>Khối A: Thông tin chung của phiếu</div>
       <div className="form-grid">
         <Field label="Người mượn" req>
-          <NguoiSelect value={nguoiMuonId} onChange={setNguoiMuonId} />
+          <NguoiSelect value={nguoiMuonId} onChange={handleChangeNguoiMuon} boPhan={boPhanChon || undefined} />
         </Field>
         <Field label="Bộ phận">
-          <input
-            className="input"
-            readOnly
-            disabled
-            value={nguoiMuonObj ? nguoiMuonObj.phong_ban : ''}
-            placeholder="Tự điền theo người mượn"
-          />
+          <select
+            className="select"
+            value={boPhanChon}
+            onChange={(e) => handleChangeBoPhan(e.target.value)}
+          >
+            <option value="">Tất cả bộ phận</option>
+            {boPhanList.map((pb) => (
+              <option key={pb} value={pb}>
+                {pb}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Người nhận hộ (nếu có)">
           <input
@@ -653,54 +822,196 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
       </div>
 
       <div style={{ marginBottom: 10 }}>
-        <div style={{ position: 'relative' }}>
-          <span style={{ position: 'absolute', left: 10, top: 8, color: 'var(--text-muted)' }}>
+        <div ref={searchBoxRef} style={{ position: 'relative' }}>
+          <span style={{ position: 'absolute', left: 10, top: 8, color: 'var(--text-muted)', pointerEvents: 'none' }}>
             <IconSearch size={15} />
           </span>
           <input
             className="input"
-            style={{ paddingLeft: 32 }}
-            placeholder="Quét mã QR / Tìm thêm mã hồ sơ đang lưu kho (VD: C001, C004) rồi nhấn Enter hoặc chọn bên dưới..."
+            style={{ paddingLeft: 32, paddingRight: scanQ ? 32 : 12 }}
+            placeholder="Quét mã QR / Tìm nhanh theo từ khóa trích yếu nội dung văn bản, mã hồ sơ, số ký hiệu..."
             value={scanQ}
-            onChange={(e) => { setScanQ(e.target.value); setScanNotice(''); }}
+            onFocus={() => {
+              if (scanQ.trim()) setDropdownOpen(true);
+            }}
+            onChange={(e) => {
+              const val = e.target.value;
+              setScanQ(val);
+              setScanNotice('');
+              setDropdownOpen(val.trim().length > 0);
+              setActiveIdx(0);
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'ArrowDown' && dropdownOpen && ketQuaTimKiem.length > 0) {
+                e.preventDefault();
+                setActiveIdx((prev) => (prev + 1) % ketQuaTimKiem.length);
+              } else if (e.key === 'ArrowUp' && dropdownOpen && ketQuaTimKiem.length > 0) {
+                e.preventDefault();
+                setActiveIdx((prev) => (prev - 1 + ketQuaTimKiem.length) % ketQuaTimKiem.length);
+              } else if (e.key === 'Escape') {
+                setDropdownOpen(false);
+              } else if (e.key === 'Enter') {
                 e.preventDefault();
                 handleScanEnter();
               }
             }}
           />
+          {scanQ && (
+            <button
+              type="button"
+              aria-label="Xóa từ khóa tìm kiếm"
+              onClick={() => {
+                setScanQ('');
+                setScanNotice('');
+                setDropdownOpen(false);
+                setActiveIdx(0);
+              }}
+              style={{
+                position: 'absolute',
+                right: 8,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--text-muted)',
+                cursor: 'pointer',
+                padding: 4,
+                display: 'inline-flex',
+                alignItems: 'center',
+              }}
+            >
+              <IconX size={14} />
+            </button>
+          )}
+
+          {dropdownOpen && qNorm && (
+            <div
+              role="listbox"
+              aria-label="Kết quả tìm kiếm hồ sơ"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 4px)',
+                left: 0,
+                right: 0,
+                zIndex: 30,
+                background: '#ffffff',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 10,
+                boxShadow: 'var(--shadow-lg)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  padding: '6px 12px',
+                  fontSize: 11.5,
+                  color: 'var(--text-muted)',
+                  background: 'var(--bg-subtle)',
+                  borderBottom: '1px solid var(--border)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <span>
+                  Kết quả gần nhất với &ldquo;{scanQ.trim()}&rdquo; ({ketQuaTimKiem.length})
+                </span>
+                <span>Chọn hồ sơ Đang lưu kho để thêm vào phiếu</span>
+              </div>
+
+              {ketQuaTimKiem.length === 0 ? (
+                <div style={{ padding: '14px 12px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
+                  Không tìm thấy hồ sơ nào phù hợp với từ khóa &ldquo;{scanQ.trim()}&rdquo;.
+                </div>
+              ) : (
+                <div style={{ maxHeight: 300, overflowY: 'auto' }}>
+                  {ketQuaTimKiem.map((item, idx) => {
+                    const { hs, trichYeuVanBan, trangThai, khaDung, daChon } = item;
+                    const ttInfo = TRANG_THAI_HO_SO[trangThai];
+                    const isActive = idx === activeIdx;
+                    const showTrichYeuPhu =
+                      trichYeuVanBan &&
+                      removeDiacritics(hs.ten_ho_so) !== removeDiacritics(trichYeuVanBan) &&
+                      !removeDiacritics(hs.ten_ho_so).includes(removeDiacritics(trichYeuVanBan));
+
+                    return (
+                      <button
+                        key={hs.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        onMouseEnter={() => setActiveIdx(idx)}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          themHoSo(hs);
+                        }}
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '9px 12px',
+                          border: 'none',
+                          borderBottom: idx < ketQuaTimKiem.length - 1 ? '1px solid var(--border)' : 'none',
+                          background: isActive ? '#eff6ff' : '#ffffff',
+                          opacity: khaDung && !daChon ? 1 : 0.72,
+                          cursor: khaDung && !daChon ? 'pointer' : 'not-allowed',
+                          transition: 'background 0.12s ease',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            marginBottom: 3,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <strong className="tabular" style={{ color: 'var(--primary)', fontSize: 13 }}>
+                              {hs.ma_ho_so}
+                            </strong>
+                            <span style={{ color: 'var(--border-strong)' }}>•</span>
+                            <strong className="tabular" style={{ color: 'var(--text-primary)', fontSize: 13 }}>
+                              {hs.so_ky_hieu_goc}
+                            </strong>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            <span className={`badge ${ttInfo.badge}`}>{ttInfo.label}</span>
+                            {daChon && <span className="badge badge-slate">Đã chọn</span>}
+                          </div>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            color: 'var(--text-secondary)',
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {hs.ten_ho_so}
+                        </div>
+                        {showTrichYeuPhu && (
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: 'var(--text-muted)',
+                              marginTop: 2,
+                              lineHeight: 1.35,
+                            }}
+                          >
+                            Trích yếu VB: {trichYeuVanBan}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
         {scanNotice && <div className="form-hint" style={{ color: '#cf1322', marginTop: 4 }}>{scanNotice}</div>}
-
-        {goiY.length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 6,
-              marginTop: 8,
-              alignItems: 'center',
-            }}
-          >
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Chọn nhanh hồ sơ đang lưu kho:</span>
-            {goiY.slice(0, 6).map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ fontSize: 12, height: 28, padding: '0 8px' }}
-                onClick={() => themHoSo(h)}
-                title={`${h.so_ky_hieu_goc} — ${h.ten_ho_so}`}
-              >
-                <IconPlus size={12} /> <strong>{h.ma_ho_so}</strong>
-                <span style={{ color: 'var(--text-secondary)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {h.so_ky_hieu_goc}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 8 }}>
@@ -719,7 +1030,7 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
             {dongList.length === 0 && (
               <tr>
                 <td colSpan={6} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
-                  Chưa có hồ sơ nào trong phiếu. Quét mã QR hoặc chọn nhanh hồ sơ đang lưu kho ở trên.
+                  Chưa có hồ sơ nào trong phiếu. Quét mã QR hoặc tìm kiếm hồ sơ ở ô trên.
                 </td>
               </tr>
             )}
@@ -734,7 +1045,6 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
                   </td>
                   <td>
                     <div><strong>{hs.so_ky_hieu_goc}</strong> – {hs.ten_ho_so}</div>
-                    <div className="form-hint">Vị trí: {viTriText(hs.vi_tri)}</div>
                   </td>
                   <td>
                     <input
@@ -833,8 +1143,10 @@ const PhieuMuonNhieuForm: React.FC<{ initialIds?: string[]; onSuccess?: () => vo
         <FilePicker
           files={files}
           onChange={setFiles}
+          enablePaste
+          enableCamera
           title="Tải ảnh phiếu đã ký nhận hoặc ảnh chụp biên bản bàn giao"
-          hint="Lưu vết đối chiếu sau này (PDF, JPG, PNG, tối đa 50 MB)"
+          hint="Chọn từ máy tính/điện thoại, chụp ảnh, kéo thả hoặc nhấn Ctrl+V (Cmd+V) để dán ảnh trực tiếp (ảnh, PDF, tối đa 50 MB)"
         />
       </div>
     </FormModal>
